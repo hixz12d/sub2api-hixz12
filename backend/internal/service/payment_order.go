@@ -312,6 +312,21 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 		snapshot["perpay_origin"] = strings.TrimRight(strings.TrimSpace(sel.Config["apiBase"]), "/")
 		snapshot["currency"] = "CNY"
 	}
+	if providerKey == payment.TypeBEpusdt {
+		if origin := strings.TrimRight(strings.TrimSpace(sel.Config["apiBase"]), "/"); origin != "" {
+			snapshot["bepusdt_origin"] = origin
+		}
+		snapshot["currency"] = paymentProviderConfigCurrency(providerKey, sel.Config)
+		tradeType := strings.ToLower(strings.TrimSpace(req.TradeType))
+		if tradeType == "" {
+			if defaultTradeType, _, err := payment.ParseBEpusdtTradeTypes(sel.Config); err == nil {
+				tradeType = defaultTradeType
+			}
+		}
+		if tradeType != "" {
+			snapshot["trade_type"] = tradeType
+		}
+	}
 	if providerKey == payment.TypeEasyPay {
 		if merchantID := strings.TrimSpace(sel.Config["pid"]); merchantID != "" {
 			snapshot["merchant_id"] = merchantID
@@ -384,6 +399,17 @@ func (s *PaymentService) selectCreateOrderInstance(ctx context.Context, req Crea
 }
 
 func (s *PaymentService) prepareCreateOrderSelectionContext(ctx context.Context, req CreateOrderRequest) (context.Context, error) {
+	if req.PaymentType == payment.TypeUSDT {
+		normalizedTradeType := strings.ToLower(strings.TrimSpace(req.TradeType))
+		if normalizedTradeType != "" {
+			if !payment.IsSupportedBEpusdtTradeType(normalizedTradeType) {
+				return nil, infraerrors.BadRequest("INVALID_PAYMENT_NETWORK", "unsupported USDT payment network").
+					WithMetadata(map[string]string{"trade_type": normalizedTradeType})
+			}
+			return payment.WithBEpusdtTradeType(ctx, normalizedTradeType), nil
+		}
+		return ctx, nil
+	}
 	if !requestNeedsWeChatJSAPICompatibility(req) {
 		return ctx, nil
 	}
@@ -462,6 +488,7 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 	}
 	providerReq := buildProviderCreatePaymentRequest(CreateOrderRequest{
 		PaymentType: req.PaymentType,
+		TradeType:   req.TradeType,
 		OpenID:      req.OpenID,
 		ClientIP:    req.ClientIP,
 		IsMobile:    req.IsMobile,
@@ -554,6 +581,7 @@ func buildProviderCreatePaymentRequest(req CreateOrderRequest, sel *payment.Inst
 		ClientIP:           req.ClientIP,
 		IsMobile:           req.IsMobile,
 		InstanceSubMethods: selectedInstanceSupportedTypes(sel),
+		TradeType:          strings.ToLower(strings.TrimSpace(req.TradeType)),
 	}
 }
 
@@ -645,6 +673,19 @@ func (s *PaymentService) buildWeChatOAuthRequiredResponse(ctx context.Context, r
 }
 
 func (s *PaymentService) validateSelectedCreateOrderInstance(ctx context.Context, req CreateOrderRequest, sel *payment.InstanceSelection) error {
+	if sel != nil && sel.ProviderKey == payment.TypeBEpusdt {
+		tradeType := strings.ToLower(strings.TrimSpace(req.TradeType))
+		if tradeType != "" {
+			if !payment.IsSupportedBEpusdtTradeType(tradeType) {
+				return infraerrors.BadRequest("INVALID_PAYMENT_NETWORK", "unsupported USDT payment network").
+					WithMetadata(map[string]string{"trade_type": tradeType})
+			}
+			if !payment.BEpusdtConfigSupportsTradeType(sel.Config, tradeType) {
+				return infraerrors.BadRequest("INVALID_PAYMENT_NETWORK", "selected BEpusdt instance does not support this network").
+					WithMetadata(map[string]string{"trade_type": tradeType})
+			}
+		}
+	}
 	if !requiresWeChatJSAPICompatibleSelection(req, sel) {
 		return nil
 	}

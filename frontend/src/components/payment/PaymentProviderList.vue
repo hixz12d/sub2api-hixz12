@@ -137,6 +137,7 @@ function onDragEnd() {
 }
 
 function isEnabled(providerKey: string): boolean {
+  if (providerKey === 'bepusdt') return true
   return props.enabledPaymentTypes.includes(providerKey === 'perpay' ? 'alipay' : providerKey)
 }
 

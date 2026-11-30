@@ -32,8 +32,8 @@
       <!-- Toggles + Payment mode + Supported types (single row) -->
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
         <ToggleSwitch :label="t('common.enabled')" :checked="form.enabled" @toggle="form.enabled = !form.enabled" />
-        <ToggleSwitch v-if="form.provider_key !== 'perpay'" :label="t('admin.settings.payment.refundEnabled')" :checked="form.refund_enabled" @toggle="form.refund_enabled = !form.refund_enabled; if (!form.refund_enabled) form.allow_user_refund = false" />
-        <ToggleSwitch v-if="form.refund_enabled" :label="t('admin.settings.payment.allowUserRefund')" :checked="form.allow_user_refund" @toggle="form.allow_user_refund = !form.allow_user_refund" />
+        <ToggleSwitch v-if="supportsRefund" :label="t('admin.settings.payment.refundEnabled')" :checked="form.refund_enabled" @toggle="form.refund_enabled = !form.refund_enabled; if (!form.refund_enabled) form.allow_user_refund = false" />
+        <ToggleSwitch v-if="supportsRefund && form.refund_enabled" :label="t('admin.settings.payment.allowUserRefund')" :checked="form.allow_user_refund" @toggle="form.allow_user_refund = !form.allow_user_refund" />
         <div v-if="supportsPaymentMode" class="flex items-center gap-2">
           <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.settings.payment.paymentMode') }}</span>
           <div class="flex gap-1.5">
@@ -153,62 +153,90 @@
           {{ paymentGuide.summary }}
         </p>
         <div class="space-y-3">
-          <div v-for="field in resolvedFields" :key="field.key">
-            <label class="input-label">
-              {{ field.label }}
-              <span v-if="field.optional" class="text-xs text-gray-400">({{ t('common.optional') }})</span>
-              <span v-else class="text-red-500"> *</span>
-            </label>
-            <textarea
-              v-if="field.sensitive && field.key.toLowerCase().includes('key') && field.key !== 'pkey'"
-              v-model="config[field.key]"
-              rows="3"
-              class="input font-mono text-xs"
-              autocomplete="new-password"
-              data-1p-ignore
-              data-lpignore="true"
-              data-bwignore="true"
-              spellcheck="false"
-              :placeholder="editing ? t('admin.accounts.leaveEmptyToKeep') : ''"
-            />
-            <div v-else-if="field.sensitive" class="relative">
-              <input
-                :type="visibleFields[field.key] ? 'text' : 'password'"
+          <template v-for="field in resolvedFields" :key="field.key">
+            <div>
+              <label class="input-label">
+                {{ field.label }}
+                <span v-if="field.optional" class="text-xs text-gray-400">({{ t('common.optional') }})</span>
+                <span v-else class="text-red-500"> *</span>
+              </label>
+              <textarea
+                v-if="field.sensitive && field.key.toLowerCase().includes('key') && field.key !== 'pkey'"
                 v-model="config[field.key]"
-                class="input pr-10"
+                rows="3"
+                class="input font-mono text-xs"
                 autocomplete="new-password"
                 data-1p-ignore
                 data-lpignore="true"
                 data-bwignore="true"
                 spellcheck="false"
-                :placeholder="editing ? t('admin.accounts.leaveEmptyToKeep') : (field.defaultValue || '')"
+                :placeholder="editing ? t('admin.accounts.leaveEmptyToKeep') : ''"
               />
-              <button
-                type="button"
-                @click="visibleFields[field.key] = !visibleFields[field.key]"
-                class="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-              >
-                <svg v-if="visibleFields[field.key]" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878L21 21" /></svg>
-                <svg v-else class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
-              </button>
+              <div v-else-if="field.sensitive" class="relative">
+                <input
+                  :type="visibleFields[field.key] ? 'text' : 'password'"
+                  v-model="config[field.key]"
+                  class="input pr-10"
+                  autocomplete="new-password"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  spellcheck="false"
+                  :placeholder="editing ? t('admin.accounts.leaveEmptyToKeep') : (field.defaultValue || '')"
+                />
+                <button
+                  type="button"
+                  @click="visibleFields[field.key] = !visibleFields[field.key]"
+                  class="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                >
+                  <svg v-if="visibleFields[field.key]" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878L21 21" /></svg>
+                  <svg v-else class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+                </button>
+              </div>
+              <Select
+                v-else-if="field.options?.length"
+                v-model="config[field.key]"
+                :options="field.options"
+                :searchable="field.options.length > 5"
+                @change="onConfigFieldChange(field.key)"
+              />
+              <input
+                v-else
+                type="text"
+                v-model="config[field.key]"
+                class="input"
+                :placeholder="field.defaultValue || ''"
+              />
+              <p v-if="field.hintKey" class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+                {{ t(field.hintKey) }}
+              </p>
             </div>
-            <Select
-              v-else-if="field.options?.length"
-              v-model="config[field.key]"
-              :options="field.options"
-              :searchable="field.options.length > 5"
-            />
-            <input
-              v-else
-              type="text"
-              v-model="config[field.key]"
-              class="input"
-              :placeholder="field.defaultValue || ''"
-            />
-            <p v-if="field.hintKey" class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-              {{ t(field.hintKey) }}
-            </p>
-          </div>
+            <div v-if="form.provider_key === 'bepusdt' && field.key === 'tradeType'">
+              <label class="input-label">
+                {{ t('admin.settings.payment.field_tradeTypes') }}
+                <span class="text-xs text-gray-400">({{ t('common.optional') }})</span>
+              </label>
+              <div class="mt-1.5 flex flex-wrap gap-1.5">
+                <button
+                  v-for="opt in BEPUSDT_TRADE_TYPE_OPTIONS"
+                  :key="opt.value"
+                  type="button"
+                  @click="toggleBEpusdtTradeType(opt.value)"
+                  :class="[
+                    'rounded-lg border px-2.5 py-1 text-xs font-medium transition-all',
+                    isBEpusdtTradeTypeSelected(opt.value)
+                      ? 'border-primary-500 bg-primary-500 text-white shadow-sm'
+                      : 'border-gray-300 bg-white text-gray-600 hover:border-gray-400 hover:bg-gray-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:border-dark-500',
+                  ]"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+              <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+                {{ t('admin.settings.payment.field_tradeTypesHint') }}
+              </p>
+            </div>
+          </template>
         </div>
 
         <!-- Callback URLs (each = editable URL + fixed path) -->
@@ -323,6 +351,7 @@ import {
   PAYMENT_MODE_POPUP,
   PAYMENT_MODE_REDIRECT,
   STRIPE_SDK_API_VERSION,
+  BEPUSDT_TRADE_TYPE_OPTIONS,
   getAvailableTypes,
   extractBaseUrl,
   parseEasyPayCustomMethods,
@@ -411,9 +440,15 @@ const returnBaseUrl = ref('')
 const limitsExpanded = ref(false)
 const visibleFields = reactive<Record<string, boolean>>({})
 const easyPayCustomMethods = reactive<EasyPayCustomMethod[]>([])
+const bepusdtTradeTypes = ref<string[]>([])
+
+const DEFAULT_BEPUSDT_TRADE_TYPE = 'usdt.bep20'
+const VALID_BEPUSDT_TRADE_TYPES = new Set(BEPUSDT_TRADE_TYPE_OPTIONS.map(opt => opt.value))
 
 // --- Computed ---
 const defaultBaseUrl = typeof window !== 'undefined' ? window.location.origin : ''
+
+const supportsRefund = computed(() => form.provider_key !== 'perpay' && form.provider_key !== 'bepusdt')
 
 const providerWebhookHintMap: Record<string, string> = {
   stripe: 'admin.settings.payment.stripeWebhookHint',
@@ -538,6 +573,14 @@ const paymentGuide = computed<PaymentGuide | null>(() => {
     }
   }
 
+  if (form.provider_key === 'bepusdt') {
+    return {
+      summary: t('admin.settings.payment.bepusdtGuideSummary'),
+      note: t('admin.settings.payment.bepusdtGuideNote'),
+      items: [],
+    }
+  }
+
   return null
 })
 
@@ -549,7 +592,7 @@ const limitableTypes = computed(() => {
   const selected = form.supported_types.filter(t => t !== 'easypay')
   return selected.map(v => {
     const found = props.allPaymentTypes.find(pt => pt.value === v)
-    return found || { value: v, label: v }
+    return found || { value: v, label: t(`payment.methods.${v}`, v) }
   })
 })
 
@@ -564,6 +607,74 @@ function toggleType(type: string) {
   } else {
     form.supported_types = [...form.supported_types, type]
   }
+}
+
+function parseBEpusdtTradeTypes(raw: string | undefined): string[] {
+  if (!raw || !raw.trim()) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const part of raw.split(',')) {
+    const normalized = part.trim().toLowerCase()
+    if (!normalized || !VALID_BEPUSDT_TRADE_TYPES.has(normalized) || seen.has(normalized)) continue
+    seen.add(normalized)
+    result.push(normalized)
+  }
+  return result
+}
+
+function currentBEpusdtDefaultTradeType(): string {
+  return (config.tradeType || DEFAULT_BEPUSDT_TRADE_TYPE).trim().toLowerCase()
+}
+
+function isBEpusdtTradeTypeSelected(tradeType: string): boolean {
+  return bepusdtTradeTypes.value.includes(tradeType)
+}
+
+function toggleBEpusdtTradeType(tradeType: string) {
+  const normalized = tradeType.trim().toLowerCase()
+  if (!normalized) return
+  if (bepusdtTradeTypes.value.includes(normalized)) {
+    bepusdtTradeTypes.value = bepusdtTradeTypes.value.filter(item => item !== normalized)
+    return
+  }
+  const defaultType = currentBEpusdtDefaultTradeType()
+  if (bepusdtTradeTypes.value.length === 0 && defaultType && defaultType !== normalized) {
+    bepusdtTradeTypes.value = [defaultType, normalized]
+    return
+  }
+  const next = [...bepusdtTradeTypes.value, normalized]
+  if (defaultType && next.includes(defaultType)) {
+    bepusdtTradeTypes.value = [defaultType, ...next.filter(item => item !== defaultType)]
+  } else {
+    bepusdtTradeTypes.value = next
+  }
+}
+
+function onConfigFieldChange(key: string) {
+  if (form.provider_key !== 'bepusdt' || key !== 'tradeType') return
+  if (bepusdtTradeTypes.value.length === 0) return
+  const defaultType = currentBEpusdtDefaultTradeType()
+  if (!defaultType) return
+  bepusdtTradeTypes.value = [
+    defaultType,
+    ...bepusdtTradeTypes.value.filter(item => item !== defaultType),
+  ]
+}
+
+function serializeBEpusdtTradeTypes(): string {
+  const defaultType = currentBEpusdtDefaultTradeType()
+  const extras = bepusdtTradeTypes.value.filter(item => item && item !== defaultType)
+  if (extras.length === 0) {
+    return ''
+  }
+  const seen = new Set<string>()
+  const ordered: string[] = []
+  for (const item of [defaultType, ...extras]) {
+    if (!item || seen.has(item)) continue
+    seen.add(item)
+    ordered.push(item)
+  }
+  return ordered.join(',')
 }
 
 function normalizedEasyPayCustomMethods(): EasyPayCustomMethod[] {
@@ -591,6 +702,10 @@ function removeEasyPayCustomMethod(index: number) {
 function onKeyChange() {
   form.supported_types = [...(PROVIDER_SUPPORTED_TYPES[form.provider_key] || [])]
   form.payment_mode = defaultPaymentMode(form.provider_key)
+  if (!supportsRefund.value) {
+    form.refund_enabled = false
+    form.allow_user_refund = false
+  }
   clearConfig()
   applyDefaults()
 }
@@ -603,6 +718,7 @@ function clearConfig() {
   returnBaseUrl.value = ''
   limitsExpanded.value = false
   easyPayCustomMethods.splice(0, easyPayCustomMethods.length)
+  bepusdtTradeTypes.value = []
 }
 
 function applyDefaults() {
@@ -700,6 +816,9 @@ function handleSave() {
   if (form.provider_key === 'easypay') {
     filteredConfig.customMethods = serializeEasyPayCustomMethods(normalizedEasyPayCustomMethods())
   }
+  if (form.provider_key === 'bepusdt') {
+    filteredConfig.tradeTypes = serializeBEpusdtTradeTypes()
+  }
 
   // Inject computed callback URLs (each URL = independent base + fixed path)
   // If base URL is empty, auto-fill with current domain
@@ -719,8 +838,8 @@ function handleSave() {
     supported_types: form.supported_types,
     enabled: form.enabled,
     payment_mode: supportsPaymentMode.value ? form.payment_mode : '',
-    refund_enabled: form.provider_key !== 'perpay' && form.refund_enabled,
-    allow_user_refund: form.provider_key !== 'perpay' && form.refund_enabled ? form.allow_user_refund : false,
+    refund_enabled: supportsRefund.value && form.refund_enabled,
+    allow_user_refund: supportsRefund.value && form.refund_enabled ? form.allow_user_refund : false,
     config: filteredConfig,
     limits: serializeLimits(),
   })
@@ -821,6 +940,10 @@ function loadProvider(provider: ProviderInstance) {
         easyPayCustomMethods.push(...parseEasyPayCustomMethods(v))
         continue
       }
+      if (k === 'tradeTypes' && provider.provider_key === 'bepusdt') {
+        bepusdtTradeTypes.value = parseBEpusdtTradeTypes(v)
+        continue
+      }
       config[k] = v
     }
     // Extract base URLs from existing callback URLs
@@ -833,6 +956,15 @@ function loadProvider(provider: ProviderInstance) {
     }
   }
   applyDefaults()
+  if (provider.provider_key === 'bepusdt' && bepusdtTradeTypes.value.length > 0) {
+    const defaultType = currentBEpusdtDefaultTradeType()
+    if (defaultType) {
+      bepusdtTradeTypes.value = [
+        defaultType,
+        ...bepusdtTradeTypes.value.filter(item => item !== defaultType),
+      ]
+    }
+  }
   // Parse existing limits
   if (provider.limits) {
     try {

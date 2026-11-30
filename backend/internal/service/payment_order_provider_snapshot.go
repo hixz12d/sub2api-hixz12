@@ -139,6 +139,32 @@ func validateProviderSnapshotMetadata(order *dbent.PaymentOrder, providerKey str
 			return fmt.Errorf("perpay upstream order mismatch")
 		}
 	}
+	if strings.TrimSpace(providerKey) == payment.TypeBEpusdt {
+		expectedOrigin := strings.TrimRight(psSnapshotStringValue(order.ProviderSnapshot["bepusdt_origin"]), "/")
+		if expectedOrigin != "" {
+			actualOrigin := strings.TrimRight(strings.TrimSpace(metadata["bepusdt_origin"]), "/")
+			if actualOrigin == "" {
+				return fmt.Errorf("bepusdt metadata missing bepusdt_origin")
+			}
+			if actualOrigin != expectedOrigin {
+				return fmt.Errorf("bepusdt origin mismatch: expected %s, got %s", expectedOrigin, actualOrigin)
+			}
+		}
+		if expectedCurrency := psSnapshotStringValue(order.ProviderSnapshot["currency"]); expectedCurrency != "" {
+			if actualCurrency := strings.ToUpper(strings.TrimSpace(metadata["currency"])); actualCurrency != "" && !strings.EqualFold(expectedCurrency, actualCurrency) {
+				return fmt.Errorf("bepusdt currency mismatch: expected %s, got %s", expectedCurrency, actualCurrency)
+			}
+		}
+		if actualOrderID := strings.TrimSpace(metadata["order_id"]); actualOrderID != "" && actualOrderID != strings.TrimSpace(order.OutTradeNo) {
+			return fmt.Errorf("bepusdt order_id mismatch: expected %s, got %s", order.OutTradeNo, actualOrderID)
+		}
+		if expectedTradeNo := strings.TrimSpace(order.PaymentTradeNo); expectedTradeNo != "" {
+			if actualTradeID := strings.TrimSpace(metadata["trade_id"]); actualTradeID != "" && actualTradeID != expectedTradeNo {
+				return fmt.Errorf("bepusdt trade_id mismatch: expected %s, got %s", expectedTradeNo, actualTradeID)
+			}
+		}
+		return nil
+	}
 	if len(metadata) == 0 {
 		return nil
 	}

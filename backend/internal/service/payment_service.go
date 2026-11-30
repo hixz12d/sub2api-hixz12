@@ -74,6 +74,7 @@ type CreateOrderRequest struct {
 	UserID          int64
 	Amount          float64
 	PaymentType     string
+	TradeType       string
 	OpenID          string
 	ClientIP        string
 	IsMobile        bool

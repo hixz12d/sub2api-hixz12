@@ -204,7 +204,12 @@
     <template v-else>
       <div class="card p-6">
         <div class="flex flex-col items-center space-y-4 py-4">
-          <div class="h-10 w-10 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
+          <div
+            :class="[
+              'h-10 w-10 animate-spin rounded-full border-4 border-t-transparent',
+              isUsdt ? 'border-[#26A17B]' : 'border-primary-500',
+            ]"
+          ></div>
           <div v-if="showPerPayAmount" data-test="perpay-exact-amount" class="space-y-2 text-center">
             <i18n-t keypath="payment.qr.perpayExactAmount" tag="p" class="text-base font-medium text-gray-900 dark:text-white">
               <template #amount>
@@ -212,6 +217,13 @@
               </template>
             </i18n-t>
             <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.qr.perpayAmountNotice') }}</p>
+          </div>
+          <div
+            v-if="isUsdt"
+            data-test="usdt-waiting-hint"
+            class="w-full max-w-md rounded-lg border border-[#26A17B]/25 bg-[#26A17B]/5 px-4 py-3 text-center text-sm leading-relaxed text-[#1E8A68] dark:border-[#26A17B]/35 dark:bg-[#26A17B]/15 dark:text-teal-200"
+          >
+            {{ t('payment.usdtWaitingHint') }}
           </div>
           <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.qr.payInNewWindowHint') }}</p>
           <button v-if="payUrl" class="btn btn-secondary text-sm" @click="reopenPopup">
@@ -307,6 +319,10 @@ const VERIFY_RETRY_MAX_ATTEMPTS = 6
 
 const isAlipay = computed(() => isBuiltInAlipayMethod(props.paymentType))
 const isWxpay = computed(() => isBuiltInWxpayMethod(props.paymentType))
+const isUsdt = computed(() =>
+  (props.paymentType || '').trim().toLowerCase() === 'usdt'
+  || (props.providerKey || '').trim().toLowerCase() === 'bepusdt'
+)
 const isMobileAlipayDeepLink = computed(() => props.mobileAlipayDeepLink === true && isAlipay.value && !!qrUrl.value)
 const showQRCode = computed(() => !!qrUrl.value && (!isMobileAlipayDeepLink.value || deepLinkFallbackVisible.value))
 
@@ -412,7 +428,7 @@ function saveQRCode() {
 }
 
 async function tryRecoverPendingOrder(order: PaymentOrder): Promise<PaymentOrder> {
-  if (!isWxpay.value && !isAlipay.value) return order
+  if (!isWxpay.value && !isAlipay.value && !isUsdt.value) return order
   const outTradeNo = String(order.out_trade_no || '').trim()
   if (!outTradeNo) return order
   const normalizedStatus = String(order.status || '').trim().toUpperCase()

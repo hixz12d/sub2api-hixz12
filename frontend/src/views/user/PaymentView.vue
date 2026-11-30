@@ -77,6 +77,35 @@
                 :selected="selectedMethod"
                 @select="selectedMethod = $event"
               />
+              <div
+                v-if="selectedMethod === 'usdt' && selectedUsdtTradeTypes.length > 1"
+                data-testid="usdt-network-selector"
+                class="mt-4 border-t border-gray-200 pt-4 dark:border-dark-600"
+              >
+                <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                  {{ t('payment.usdtNetworkLabel') }}
+                </label>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    v-for="chain in selectedUsdtTradeTypes"
+                    :key="chain"
+                    type="button"
+                    :aria-pressed="selectedTradeType === chain"
+                    :class="[
+                      'inline-flex items-center rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all sm:text-sm',
+                      selectedTradeType === chain
+                        ? 'border-[#26A17B] bg-[#26A17B]/10 text-[#1E8A68] ring-1 ring-[#26A17B]/30 dark:border-[#26A17B] dark:bg-[#26A17B]/20 dark:text-teal-300'
+                        : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:border-dark-500',
+                    ]"
+                    @click="selectedTradeType = chain"
+                  >
+                    {{ formatBEpusdtTradeTypeLabel(chain) }}
+                  </button>
+                </div>
+                <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('payment.usdtNetworkHint') }}
+                </p>
+              </div>
             </div>
             <div v-if="validAmount > 0" class="card p-6">
               <div class="space-y-2 text-sm">
@@ -180,6 +209,35 @@
                   :selected="selectedMethod"
                   @select="selectedMethod = $event"
                 />
+                <div
+                  v-if="selectedMethod === 'usdt' && selectedUsdtTradeTypes.length > 1"
+                  data-testid="usdt-network-selector"
+                  class="mt-4 border-t border-gray-200 pt-4 dark:border-dark-600"
+                >
+                  <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    {{ t('payment.usdtNetworkLabel') }}
+                  </label>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      v-for="chain in selectedUsdtTradeTypes"
+                      :key="chain"
+                      type="button"
+                      :aria-pressed="selectedTradeType === chain"
+                      :class="[
+                        'inline-flex items-center rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all sm:text-sm',
+                        selectedTradeType === chain
+                          ? 'border-[#26A17B] bg-[#26A17B]/10 text-[#1E8A68] ring-1 ring-[#26A17B]/30 dark:border-[#26A17B] dark:bg-[#26A17B]/20 dark:text-teal-300'
+                          : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:border-dark-500',
+                      ]"
+                      @click="selectedTradeType = chain"
+                    >
+                      {{ formatBEpusdtTradeTypeLabel(chain) }}
+                    </button>
+                  </div>
+                  <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('payment.usdtNetworkHint') }}
+                  </p>
+                </div>
               </div>
               <div v-if="feeRate > 0 && selectedPlan.price > 0" class="card p-6">
                 <div class="space-y-2 text-sm">
@@ -303,7 +361,7 @@ import AmountInput from '@/components/payment/AmountInput.vue'
 import ExternalRechargeMethods from '@/components/payment/ExternalRechargeMethods.vue'
 import { getExternalRechargeEntries } from '@/utils/externalRecharge'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
-import { METHOD_ORDER, getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from '@/components/payment/providerConfig'
+import { METHOD_ORDER, formatBEpusdtTradeTypeLabel, getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from '@/components/payment/providerConfig'
 import {
   PAYMENT_RECOVERY_STORAGE_KEY,
   buildCreateOrderPayload,
@@ -619,6 +677,32 @@ const globalMaxAmount = computed(() => {
 
 // Selected method's limits (for validation and error messages)
 const selectedLimit = computed(() => visibleMethods.value[selectedMethod.value])
+const selectedUsdtTradeTypes = computed<string[]>(() => {
+  if (selectedMethod.value !== 'usdt') return []
+  const raw = visibleMethods.value.usdt?.trade_types ?? []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of raw) {
+    const normalized = String(item || '').trim()
+    if (normalized && !seen.has(normalized)) {
+      seen.add(normalized)
+      result.push(normalized)
+    }
+  }
+  return result
+})
+const selectedTradeType = ref('')
+
+watch([selectedMethod, selectedUsdtTradeTypes], ([method, tradeTypes]) => {
+  if (method !== 'usdt' || tradeTypes.length === 0) {
+    selectedTradeType.value = ''
+    return
+  }
+  if (!tradeTypes.includes(selectedTradeType.value)) {
+    selectedTradeType.value = tradeTypes[0]
+  }
+}, { immediate: true })
+
 const selectedCurrency = computed(() => normalizePaymentCurrency(selectedLimit.value?.currency))
 const localeCode = computed(() => {
   const raw = i18n.locale as unknown
@@ -781,6 +865,7 @@ const paymentButtonClass = computed(() => {
   if (!m) return 'btn-primary'
   if (isBuiltInAlipayMethod(m)) return 'btn-alipay'
   if (isBuiltInWxpayMethod(m)) return 'btn-wxpay'
+  if (m === 'usdt') return 'btn-usdt'
   if (m === 'stripe') return 'btn-stripe'
   if (m === 'airwallex') return 'btn-airwallex'
   return 'btn-primary'
@@ -843,6 +928,9 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
   errorMessage.value = ''
   errorHintMessage.value = ''
   const requestType = normalizeVisibleMethod(options.paymentType || selectedMethod.value) || options.paymentType || selectedMethod.value
+  const effectiveTradeType = requestType === 'usdt' && selectedTradeType.value
+    ? selectedTradeType.value
+    : undefined
   try {
     const payload = buildCreateOrderPayload({
       amount: orderAmount,
@@ -854,6 +942,7 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
       isWechatBrowser: typeof window !== 'undefined' && /MicroMessenger/i.test(window.navigator.userAgent),
       forceQRCode: !!(checkout.value.alipay_force_qrcode && normalizeVisibleMethod(requestType) === 'alipay'),
       mobilePrecreateDeepLink: checkout.value.alipay_mobile_precreate_deep_link === true,
+      tradeType: effectiveTradeType,
     })
     if (options.openid) {
       payload.openid = options.openid

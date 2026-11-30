@@ -11,6 +11,8 @@ func CreateProvider(providerKey string, instanceID string, config map[string]str
 	switch providerKey {
 	case payment.TypePerPay:
 		return NewPerPay(instanceID, config)
+	case payment.TypeBEpusdt:
+		return NewBEpusdt(instanceID, config)
 	case payment.TypeEasyPay:
 		return NewEasyPay(instanceID, config)
 	case payment.TypeAlipay:

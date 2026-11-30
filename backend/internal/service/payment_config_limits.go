@@ -17,7 +17,8 @@ import (
 // Stripe sub-types (card, link) are aggregated under "stripe".
 func (s *PaymentConfigService) GetAvailableMethodLimits(ctx context.Context) (*MethodLimitsResponse, error) {
 	instances, err := s.entClient.PaymentProviderInstance.Query().
-		Where(paymentproviderinstance.EnabledEQ(true)).All(ctx)
+		Where(paymentproviderinstance.EnabledEQ(true)).
+		Order(paymentproviderinstance.BySortOrder()).All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("query provider instances: %w", err)
 	}
@@ -34,6 +35,7 @@ func (s *PaymentConfigService) GetAvailableMethodLimits(ctx context.Context) (*M
 		ml := pcAggregateMethodLimits(pt, insts)
 		ml.DisplayName = s.pcAggregateMethodDisplayName(pt, insts)
 		ml.Currency = currency
+		ml.TradeTypes = s.pcAggregateMethodTradeTypes(pt, insts)
 		resp.Methods[ml.PaymentType] = ml
 	}
 	resp.GlobalMin, resp.GlobalMax = pcComputeGlobalRange(resp.Methods)
@@ -78,7 +80,8 @@ func (s *PaymentConfigService) pcApplyEnabledVisibleMethodInstances(ctx context.
 // GetMethodLimits returns per-payment-type limits from enabled provider instances.
 func (s *PaymentConfigService) GetMethodLimits(ctx context.Context, types []string) ([]MethodLimits, error) {
 	instances, err := s.entClient.PaymentProviderInstance.Query().
-		Where(paymentproviderinstance.EnabledEQ(true)).All(ctx)
+		Where(paymentproviderinstance.EnabledEQ(true)).
+		Order(paymentproviderinstance.BySortOrder()).All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("query provider instances: %w", err)
 	}
@@ -97,6 +100,7 @@ func (s *PaymentConfigService) GetMethodLimits(ctx context.Context, types []stri
 		ml := pcAggregateMethodLimits(pt, matching)
 		ml.DisplayName = s.pcAggregateMethodDisplayName(pt, matching)
 		ml.Currency = currency
+		ml.TradeTypes = s.pcAggregateMethodTradeTypes(pt, matching)
 		result = append(result, ml)
 	}
 	return result, nil
@@ -164,6 +168,41 @@ func (s *PaymentConfigService) pcInstancePaymentCurrency(inst *dbent.PaymentProv
 		}
 	}
 	return paymentProviderConfigCurrency(inst.ProviderKey, cfg)
+}
+
+func (s *PaymentConfigService) pcAggregateMethodTradeTypes(pt string, instances []*dbent.PaymentProviderInstance) []string {
+	if strings.TrimSpace(pt) != payment.TypeUSDT {
+		return nil
+	}
+	seen := make(map[string]struct{})
+	out := make([]string, 0)
+	for _, inst := range instances {
+		if inst == nil || inst.ProviderKey != payment.TypeBEpusdt {
+			continue
+		}
+		cfg := map[string]string{}
+		if s != nil {
+			decrypted, err := s.decryptConfig(inst.Config)
+			if err == nil && decrypted != nil {
+				cfg = decrypted
+			}
+		}
+		_, allowed, err := payment.ParseBEpusdtTradeTypes(cfg)
+		if err != nil {
+			continue
+		}
+		for _, tt := range allowed {
+			if _, exists := seen[tt]; exists {
+				continue
+			}
+			seen[tt] = struct{}{}
+			out = append(out, tt)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 type easyPayCustomMethodDisplayConfig struct {

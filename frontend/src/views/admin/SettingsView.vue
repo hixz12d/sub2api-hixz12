@@ -8449,7 +8449,7 @@
             v-if="form.payment_enabled"
             :providers="providers"
             :loading="providersLoading"
-            :can-create="hasAnyPaymentTypeEnabled"
+            :can-create="enabledProviderKeyOptions.length > 0"
             :enabled-payment-types="form.payment_enabled_types"
             :all-payment-types="allPaymentTypes"
             :redirect-label="t('admin.settings.payment.easypayRedirect')"
@@ -12635,10 +12635,6 @@ function isPaymentTypeEnabled(type: string): boolean {
   return form.payment_enabled_types.includes(type);
 }
 
-const hasAnyPaymentTypeEnabled = computed(
-  () => form.payment_enabled_types.length > 0,
-);
-
 function togglePaymentType(type: string) {
   if (form.payment_enabled_types.includes(type)) {
     form.payment_enabled_types = form.payment_enabled_types.filter(
@@ -12682,6 +12678,7 @@ const providerDialogRef = ref<InstanceType<
 
 const providerKeyOptions = computed(() => [
   { value: "perpay", label: "PerPay" },
+  { value: "bepusdt", label: t("admin.settings.payment.providerBepusdt") },
   { value: "easypay", label: t("admin.settings.payment.providerEasypay") },
   { value: "alipay", label: t("admin.settings.payment.providerAlipay") },
   { value: "wxpay", label: t("admin.settings.payment.providerWxpay") },
@@ -12691,7 +12688,12 @@ const providerKeyOptions = computed(() => [
 
 const enabledProviderKeyOptions = computed(() => {
   const enabled = form.payment_enabled_types;
-  return providerKeyOptions.value.filter((opt) => opt.value === "perpay" || enabled.includes(opt.value));
+  return providerKeyOptions.value.filter(
+    (opt) =>
+      opt.value === "perpay" ||
+      opt.value === "bepusdt" ||
+      enabled.includes(opt.value),
+  );
 });
 
 const loadBalanceOptions = computed(() => [

@@ -87,6 +87,7 @@ func RegisterPaymentRoutes(
 		webhook.POST("/stripe", webhookHandler.StripeWebhook)
 		webhook.POST("/airwallex", webhookHandler.AirwallexWebhook)
 		webhook.POST("/perpay", webhookHandler.PerPayNotify)
+		webhook.POST("/bepusdt", webhookHandler.BEpusdtNotify)
 	}
 
 	// --- Admin payment endpoints (admin auth) ---

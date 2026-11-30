@@ -25,6 +25,7 @@ Sub2API 内置支付系统，支持用户自助充值，无需部署独立的支
 | **支付宝官方** | 桌面二维码扫码、移动端支付宝跳转或当面付唤起 | 直接对接支付宝开放平台；移动端默认 WAP，也可选择当面付二维码唤起支付宝 |
 | **微信官方** | Native 扫码、H5、公众号/JSAPI 支付 | 直接对接微信支付 APIv3，按终端环境自动分流 |
 | **Stripe** | 银行卡、支付宝、微信支付、Link 等 | 国际支付，支持多币种 |
+| **BEpusdt** | USDT（支持 BEP20、TRC20、Polygon、Arbitrum、ERC20、Solana、TON、Aptos、X Layer、Plasma） | 自建免托管 USDT 收款网关，收银台跳转支付，支持 Webhook 异步回调与主动查单兜底，不支持自动原路退款 |
 
 > 支付宝官方 / 微信官方与易支付可以同时作为后台服务商实例存在，但前台始终只展示 `支付宝`、`微信支付` 两个可见按钮。管理员需要分别为这两个按钮选择唯一支付来源：官方或易支付。官方渠道直接对接 API，资金直达商户账户，手续费更低；易支付通过第三方平台聚合，接入门槛更低。
 
@@ -77,10 +78,20 @@ Sub2API 内置支付系统，支持用户自助充值，无需部署独立的支
 
 当前版本对用户统一展示支付方式，不区分官方渠道还是易支付：
 
-- **支付宝**：后台启用后，需要额外指定该按钮路由到 `支付宝官方` 或 `易支付支付宝`
+- **支付宝**：后台启用后，需要额外指定该按钮路由到 `支付宝官方`、`易支付支付宝` 或 `PerPay 支付宝`
 - **微信支付**：后台启用后，需要额外指定该按钮路由到 `微信官方` 或 `易支付微信`
+- **USDT**：后台启用至少一个 `BEpusdt` 实例后，前台独立展示单个 `USDT` 按钮；若启用实例聚合出多条可选公链，用户选中 `USDT` 后可在同区域选择对应公链再下单，仅配置单链时直接按默认公链下单
 - 同一个可见支付方式在同一时刻只能路由到一个来源
 - 支付来源未选择时，即使对应按钮被开启，前台也不会暴露该支付方式
+
+### 站内在线支付入口与服务商联动
+
+后台 **设置 → 支付设置** 提供两个在线购买入口开关：
+
+- **站内在线支付入口**：默认开启。关闭后停止用户侧在线支付新建订单、隐藏或拦截在线购买入口；已有订单查询、恢复和支付回调继续处理，外部充值方式由独立开关控制。
+- **购买入口随在线收款服务商联动**：默认关闭。开启后，只要后台存在**任意一个启用中的在线收款服务商实例**（如 PerPay、BEpusdt、EasyPay、支付宝官方、微信官方、Stripe、Airwallex 等），在线购买入口即开放；全部在线收款服务商停用或删除后，入口自动关闭。手动关闭**启用支付**或**站内在线支付入口**始终保持最高优先级。
+
+联动仅依据后台服务商实例的启用状态，不探测上游网关在线情况，也不修改上游后台营业设置；关闭入口不会取消或改写已有订单，订单历史、查单与回调沿用既有逻辑。保存设置或切换服务商实例启停后，当前管理会话会立即刷新入口状态，其他已打开会话在刷新页面或再次进入购买页时读取最新状态，后端下单接口始终校验最新开关。
 
 ### 外部充值方式（链动小铺等）
 
@@ -141,14 +152,7 @@ Sub2API 内置支付系统，支持用户自助充值，无需部署独立的支
 
 ### PerPay（支付宝经营码）
 
-后台 **设置 → 支付** 提供两个购买入口开关：
-
-- **站内购买入口**：默认开启。关闭后隐藏用户侧充值/订阅菜单、拦截购买页直达，并拒绝新建订单。
-- **购买入口随 PerPay 联动**：默认关闭，以兼容现有站点。开启后，至少有一个 PerPay 服务商处于启用状态时才开放入口；全部停用或删除后入口自动关闭。手动关闭入口始终优先。
-
-联动依据后台服务商的启用状态，不探测 PerPay 服务器在线情况，也不修改 PerPay 自带商店的营业设置。订单历史、已有订单查单/恢复和支付回调沿用原有处理逻辑，关闭入口不取消或改写已有订单。保存设置或切换服务商后，当前管理会话会刷新入口状态；其他已打开会话在刷新页面或再次进入购买页时读取新状态。后端创建订单接口始终检查最新开关。
-
-支持 PerPay 0.2.2 的原生签名 API。添加 `PerPay` 服务商，填写 HTTPS API 基础地址、业务 `API Secret`、通知 `Webhook Secret`，并将前台支付宝来源设为 `PerPay 支付宝`。这些密钥与支付宝应用私钥不同。PerPay 后台须开启业务通知，允许来源填写 Sub2API 的 HTTPS Origin；回调路径为 `/api/v1/payment/webhook/perpay`。
+支持 PerPay 0.2.2 的原生签名 API。添加 `PerPay` 服务商，填写 HTTPS API 基础地址、业务 `API Secret`、通知 `Webhook Secret`，并将前台支付宝来源设为 `PerPay 支付宝`。这些密钥与支付宝应用私钥不同。PerPay 后台须开启业务通知，允许来源填写 Sub2API 的 HTTPS Origin；回调路径为 `/api/v1/payment/webhook/perpay`。在线购买入口与服务商联动规则见上文 [站内在线支付入口与服务商联动](#站内在线支付入口与服务商联动)。
 
 - 用户打开 PerPay 收银台，必须按其显示的含尾数金额付款。余额充值订单的尾数也按下单时的充值倍率计入余额，不作为手续费扣除。例如倍率为 1、手续费为 0 时，实付 1.02 元就充值 1.02 余额。订单会记录实际应付金额与预计到账余额；订阅订单保持套餐权益不变。
 - 服务端验证原始回调签名、毫秒时间戳和事件 ID，再主动查单核对当前状态、订单号、币种、应付及实收金额；仅 `CONFIRMED` 且实收等于应付时充值。
@@ -191,6 +195,41 @@ Sub2API 内置支付系统，支持用户自助充值，无需部署独立的支
 | **Publishable Key** | Stripe 可公开密钥（`pk_live_...` 或 `pk_test_...`） | 是 |
 | **Webhook Secret** | Stripe Webhook 签名密钥（`whsec_...`） | 是 |
 
+### BEpusdt（USDT 自建收款网关）
+
+原生对接开源自建收款网关 [BEpusdt](https://github.com/v03413/bepusdt)（适配 `v1.24.4`），通过去中心化 Web3 钱包公开地址收款，服务器不托管私钥或助记词，支持余额充值与订阅套餐。支持多实例负载均衡，并按用户选定公链（`trade_type`）过滤支持对应网络的实例。
+
+#### BEpusdt 侧前置准备
+
+1. 部署并启动自建 BEpusdt 服务，配置公开可访问的 HTTPS 域名（例如 `https://upay.example.com`）。
+2. 登录 BEpusdt 管理后台，为计划启用的每条公链添加至少一个公开 Web3 钱包收款地址（仅填写公钥收款地址，不要在服务器存放私钥或助记词）。
+3. 在 BEpusdt 后台系统设置中，将 `api_app_uri` 设为对外可访问的 HTTPS 收银台域名（如 `https://upay.example.com`），确保下单返回的 `payment_url` 可正常打开。
+4. 在 BEpusdt 后台系统设置中获取 `api_auth_token`，填入 Sub2API 的 `apiToken` 字段。
+
+#### 配置字段
+
+| 参数 | 配置键 | 说明 | 必填 |
+|------|--------|------|------|
+| **API 基础地址** | `apiBase` | BEpusdt 网关公开 HTTP(S) 源站地址（如 `https://upay.example.com`），不要带路径、查询参数或末尾斜杠 | 是 |
+| **API 对接令牌** | `apiToken` | BEpusdt 后台的 `api_auth_token`，用于请求签名与回调验签（敏感字段，脱敏存储，编辑留空保留原值） | 是 |
+| **默认收款公链** | `tradeType` | 未指定公链时使用的默认 USDT 网络，默认 `usdt.bep20` | 否（默认 `usdt.bep20`） |
+| **前台可选公链** | `tradeTypes` | 允许用户在前台切换的公链列表（后台通过多选胶囊配置，底层以逗号分隔保存）。留空或仅选默认公链时直接按默认公链下单；勾选多条时用户选中 `USDT` 后可在同区域切换公链，服务端自动去重并将默认公链排在首位 | 否 |
+| **支付币种** | `currency` | 法币计价币种，默认 `CNY`，支持 `CNY`、`USD`、`JPY`、`EUR`、`GBP`，收银台按 BEpusdt 实时汇率折算为 USDT | 否（默认 `CNY`） |
+| **异步通知地址** | `notifyUrl` | 系统按站点域名自动拼接为 `https://your-domain.com/api/v1/payment/webhook/bepusdt` | 自动生成 |
+| **同步跳转地址** | `returnUrl` | 系统按站点域名自动拼接为 `https://your-domain.com/payment/result`（同源请求保留带签名的结果页回跳参数） | 自动生成 |
+
+**支持的公链（`tradeType` / `tradeTypes` 可选值）**：
+
+- `usdt.bep20`（BEP20 / BSC，默认）、`usdt.trc20`（TRC20 / TRON）、`usdt.polygon`（Polygon）、`usdt.arbitrum`（Arbitrum）、`usdt.erc20`（ERC20 / Ethereum）、`usdt.solana`（Solana）、`usdt.ton`（TON）、`usdt.aptos`（Aptos）、`usdt.xlayer`（X Layer）、`usdt.plasma`（Plasma）
+
+#### 签名、安全冷启动与退款说明
+
+- **签名协议**：下单（`POST /api/v1/order/create-transaction`）、取消订单（`POST /api/v1/order/cancel-transaction`）及 Webhook 通知均使用 BEpusdt MD5 签名（忽略 `signature`、`null` 与空字符串，保留 `0` 和 `false`，按参数名 ASCII 升序拼接为 `k=v&...` 后直拼 `apiToken` 计算 32 位小写 MD5，验签采用常量时间比对）。
+- **二次确认与主动查单兜底**：收到 `status == 2`（已支付）的 Webhook 通知并验签通过后，Sub2API 会主动调用 `POST /api/v1/pay/info` 复核上游状态、商户订单号（`order_id`）、法币金额（容差 `0.01`）与币种，全部一致才履约入账；前端等待页与后台定时任务亦会主动查单补单，避免回调延迟漏单。
+- **待支付订单保护**：实例存在待支付订单时，`apiBase`、`apiToken`、`currency`、`notifyUrl`、`returnUrl` 受保护，避免中途改动影响在途订单核单与回调验签。
+- **安全冷启动提示**：若尚未创建或绑定 Web3 收款钱包，可先在 Sub2API 后台预建 BEpusdt 实例并保持**停用**；待在 BEpusdt 后台配好公开收款地址、确认 `api_app_uri` 与公网回调连通后再启用实例。
+- **不支持自动退款**：BEpusdt 仅监控链上收款、不托管私钥，无法自动原路退款；管理后台会自动隐藏并禁用 BEpusdt 实例的退款开关。如需退款，请在线下钱包手工转账并人工核对余额或套餐权益。
+
 ---
 
 ## 服务商实例管理
@@ -226,14 +265,24 @@ Sub2API 内置支付系统，支持用户自助充值，无需部署独立的支
 
 添加服务商时，系统会自动根据站点域名拼接回调地址，格式如下：
 
-| 服务商 | 回调路径 |
-|--------|---------|
-| **EasyPay** | `https://your-domain.com/api/v1/payment/webhook/easypay` |
-| **支付宝官方** | `https://your-domain.com/api/v1/payment/webhook/alipay` |
-| **微信官方** | `https://your-domain.com/api/v1/payment/webhook/wxpay` |
-| **Stripe** | `https://your-domain.com/api/v1/payment/webhook/stripe` |
+| 服务商 | 回调路径 | 请求方式与成功响应 |
+|--------|---------|-------------------|
+| **EasyPay** | `https://your-domain.com/api/v1/payment/webhook/easypay` | `GET` / `POST`，纯文本 `success` |
+| **PerPay** | `https://your-domain.com/api/v1/payment/webhook/perpay` | `POST`，JSON ACK |
+| **BEpusdt** | `https://your-domain.com/api/v1/payment/webhook/bepusdt` | `POST`，纯文本 `ok` |
+| **支付宝官方** | `https://your-domain.com/api/v1/payment/webhook/alipay` | `POST`，纯文本 `success` |
+| **微信官方** | `https://your-domain.com/api/v1/payment/webhook/wxpay` | `POST`，JSON `{"code":"SUCCESS","message":"成功"}` |
+| **Stripe** | `https://your-domain.com/api/v1/payment/webhook/stripe` | `POST`，HTTP `200` |
 
-> 将 `your-domain.com` 替换为你的实际域名。EasyPay / 支付宝 / 微信的回调地址在添加服务商时自动填入，无需手动配置。
+> 将 `your-domain.com` 替换为你的实际域名。EasyPay / PerPay / BEpusdt / 支付宝 / 微信的回调地址在添加服务商时自动填入，无需手动配置。
+
+### BEpusdt Webhook 说明
+
+- 下单时由 Sub2API 自动在请求中附带 `notify_url`（`https://your-domain.com/api/v1/payment/webhook/bepusdt`），无需在 BEpusdt 后台硬编码单一回调地址。
+- BEpusdt 以 `POST` JSON 推送订单通知：
+  - `status == 2`（已支付）：验签通过且主动调用 `/api/v1/pay/info` 二次确认状态、订单号、金额与币种一致后入账，返回 HTTP `200` 纯文本 `ok`。
+  - `status == 1`（待支付）、`3`（已过期）或 `6`（失败）：验签通过后安全忽略，同样返回 HTTP `200` 纯文本 `ok`。
+  - 验签失败返回 HTTP `400`；上游查单复核或内部处理临时失败时返回 HTTP `503`，触发 BEpusdt 按退避策略重试。
 
 ### Stripe Webhook 设置
 
@@ -268,7 +317,8 @@ Sub2API 内置支付系统，支持用户自助充值，无需部署独立的支
   ├─ EasyPay    → 扫码 / H5 跳转
   ├─ 支付宝官方  → 桌面扫码单（当面付优先，电脑网站支付回退）/ 移动端 WAP 或当面付唤起 + 动态二维码备用页
   ├─ 微信官方    → 桌面 Native 扫码 / 非微信 H5 / 微信内 JSAPI
-  └─ Stripe     → Payment Element（银行卡/支付宝/微信等）
+  ├─ Stripe     → Payment Element（银行卡/支付宝/微信等）
+  └─ BEpusdt    → 收银台跳转（USDT 链上转账）
        │
        ▼
   支付回调验签 → 订单 PAID

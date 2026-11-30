@@ -39,6 +39,7 @@ export interface CallbackPaths {
 export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
   easypay: ['alipay', 'wxpay'],
   perpay: ['alipay'],
+  bepusdt: ['usdt'],
   alipay: ['alipay'],
   wxpay: ['wxpay'],
   stripe: ['card', 'alipay', 'wxpay', 'link'],
@@ -49,7 +50,7 @@ export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
 export const EASYPAY_PAYMENT_MODES = ['qrcode', 'popup'] as const
 
 /** Fixed display order for user-facing payment methods */
-export const METHOD_ORDER = ['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct', 'stripe', 'airwallex'] as const
+export const METHOD_ORDER = ['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct', 'usdt', 'stripe', 'airwallex'] as const
 
 export function isBuiltInAlipayMethod(type: string): boolean {
   return type === 'alipay' || type === 'alipay_direct'
@@ -82,6 +83,33 @@ export const PAYMENT_CURRENCY_OPTIONS: TypeOption[] = [
   { value: 'NZD', label: 'NZD' },
 ]
 
+export const BEPUSDT_TRADE_TYPE_OPTIONS: TypeOption[] = [
+  { value: 'usdt.bep20', label: 'BEP20 (BSC)' },
+  { value: 'usdt.trc20', label: 'TRC20 (TRON)' },
+  { value: 'usdt.polygon', label: 'Polygon' },
+  { value: 'usdt.arbitrum', label: 'Arbitrum' },
+  { value: 'usdt.erc20', label: 'ERC20 (Ethereum)' },
+  { value: 'usdt.solana', label: 'Solana' },
+  { value: 'usdt.ton', label: 'TON' },
+  { value: 'usdt.aptos', label: 'Aptos' },
+  { value: 'usdt.xlayer', label: 'X Layer' },
+  { value: 'usdt.plasma', label: 'Plasma' },
+]
+
+export const BEPUSDT_CURRENCY_OPTIONS: TypeOption[] = [
+  { value: 'CNY', label: 'CNY' },
+  { value: 'USD', label: 'USD' },
+  { value: 'JPY', label: 'JPY' },
+  { value: 'EUR', label: 'EUR' },
+  { value: 'GBP', label: 'GBP' },
+]
+
+export function formatBEpusdtTradeTypeLabel(tradeType: string): string {
+  const normalized = String(tradeType || '').trim().toLowerCase()
+  const matched = BEPUSDT_TRADE_TYPE_OPTIONS.find(opt => opt.value === normalized)
+  return matched ? matched.label : tradeType
+}
+
 // 与后端当前集成的 stripe-go v85.0.0 的 stripe.APIVersion 保持一致。
 export const STRIPE_SDK_API_VERSION = '2026-03-25.dahlia'
 
@@ -108,6 +136,7 @@ export function getPaymentPopupFeatures(): string {
 export const WEBHOOK_PATHS: Record<string, string> = {
   easypay: '/api/v1/payment/webhook/easypay',
   perpay: '/api/v1/payment/webhook/perpay',
+  bepusdt: '/api/v1/payment/webhook/bepusdt',
   alipay: '/api/v1/payment/webhook/alipay',
   wxpay: '/api/v1/payment/webhook/wxpay',
   stripe: '/api/v1/payment/webhook/stripe',
@@ -120,6 +149,7 @@ export const RETURN_PATH = '/payment/result'
 export const PROVIDER_CALLBACK_PATHS: Record<string, CallbackPaths> = {
   easypay: { notifyUrl: WEBHOOK_PATHS.easypay, returnUrl: RETURN_PATH },
   perpay: { notifyUrl: WEBHOOK_PATHS.perpay, returnUrl: RETURN_PATH },
+  bepusdt: { notifyUrl: WEBHOOK_PATHS.bepusdt, returnUrl: RETURN_PATH },
   alipay: { notifyUrl: WEBHOOK_PATHS.alipay, returnUrl: RETURN_PATH },
   wxpay: { notifyUrl: WEBHOOK_PATHS.wxpay },
   // stripe: 不需要回调 URL 配置，Webhook 单独配置。
@@ -132,6 +162,12 @@ export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
     { key: 'apiBase', label: '', sensitive: false },
     { key: 'apiSecret', label: 'API Secret', sensitive: true },
     { key: 'webhookSecret', label: 'Webhook Secret', sensitive: true },
+  ],
+  bepusdt: [
+    { key: 'apiBase', label: '', sensitive: false, hintKey: 'admin.settings.payment.field_bepusdtApiBaseHint' },
+    { key: 'apiToken', label: '', sensitive: true, hintKey: 'admin.settings.payment.field_bepusdtApiTokenHint' },
+    { key: 'tradeType', label: '', sensitive: false, defaultValue: 'usdt.bep20', hintKey: 'admin.settings.payment.field_tradeTypeHint', options: BEPUSDT_TRADE_TYPE_OPTIONS },
+    { key: 'currency', label: '', sensitive: false, defaultValue: 'CNY', hintKey: 'admin.settings.payment.field_bepusdtCurrencyHint', options: BEPUSDT_CURRENCY_OPTIONS },
   ],
   easypay: [
     { key: 'pid', label: 'PID', sensitive: false },

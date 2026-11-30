@@ -4,6 +4,8 @@ package payment
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -22,7 +24,128 @@ const (
 	TypeEasyPay      PaymentType = "easypay"
 	TypeAirwallex    PaymentType = "airwallex"
 	TypePerPay       PaymentType = "perpay"
+	TypeBEpusdt      PaymentType = "bepusdt"
+	TypeUSDT         PaymentType = "usdt"
 )
+
+// DefaultBEpusdtTradeType is the default blockchain network for BEpusdt USDT payments.
+const DefaultBEpusdtTradeType = "usdt.bep20"
+
+// SupportedBEpusdtTradeTypes lists all USDT trade types supported by BEpusdt v1.24.4.
+var SupportedBEpusdtTradeTypes = []string{
+	"usdt.bep20",
+	"usdt.trc20",
+	"usdt.polygon",
+	"usdt.arbitrum",
+	"usdt.erc20",
+	"usdt.solana",
+	"usdt.ton",
+	"usdt.aptos",
+	"usdt.xlayer",
+	"usdt.plasma",
+}
+
+// SupportedBEpusdtCurrencies lists all fiat currencies supported by BEpusdt v1.24.4.
+var SupportedBEpusdtCurrencies = []string{
+	"CNY",
+	"USD",
+	"JPY",
+	"EUR",
+	"GBP",
+}
+
+// IsSupportedBEpusdtTradeType reports whether tradeType is a valid BEpusdt USDT trade type.
+func IsSupportedBEpusdtTradeType(tradeType string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(tradeType))
+	for _, candidate := range SupportedBEpusdtTradeTypes {
+		if candidate == normalized {
+			return true
+		}
+	}
+	return false
+}
+
+// IsSupportedBEpusdtCurrency reports whether currency is a valid BEpusdt fiat currency.
+func IsSupportedBEpusdtCurrency(currency string) bool {
+	normalized := strings.ToUpper(strings.TrimSpace(currency))
+	for _, candidate := range SupportedBEpusdtCurrencies {
+		if candidate == normalized {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizeBEpusdtCurrency normalizes and validates a BEpusdt fiat currency (defaults to CNY).
+func NormalizeBEpusdtCurrency(raw string) (string, error) {
+	currency := strings.ToUpper(strings.TrimSpace(raw))
+	if currency == "" {
+		return DefaultPaymentCurrency, nil
+	}
+	if !IsSupportedBEpusdtCurrency(currency) {
+		return "", fmt.Errorf("unsupported bepusdt currency: %s (supported: %s)", currency, strings.Join(SupportedBEpusdtCurrencies, ", "))
+	}
+	return currency, nil
+}
+
+// ParseBEpusdtTradeTypes parses and validates BEpusdt default tradeType and comma-separated tradeTypes.
+// The returned allowed slice is deduplicated and always contains defaultType at index 0.
+func ParseBEpusdtTradeTypes(cfg map[string]string) (defaultType string, allowed []string, err error) {
+	rawDefault := ""
+	rawAllowed := ""
+	if cfg != nil {
+		rawDefault = cfg["tradeType"]
+		rawAllowed = cfg["tradeTypes"]
+	}
+
+	defaultType = strings.ToLower(strings.TrimSpace(rawDefault))
+	if defaultType == "" {
+		defaultType = DefaultBEpusdtTradeType
+	} else if !IsSupportedBEpusdtTradeType(defaultType) {
+		return "", nil, fmt.Errorf("unsupported bepusdt tradeType: %s", defaultType)
+	}
+
+	seen := map[string]struct{}{defaultType: {}}
+	allowed = []string{defaultType}
+
+	if strings.TrimSpace(rawAllowed) != "" {
+		for _, part := range strings.Split(rawAllowed, ",") {
+			item := strings.ToLower(strings.TrimSpace(part))
+			if item == "" {
+				continue
+			}
+			if !IsSupportedBEpusdtTradeType(item) {
+				return "", nil, fmt.Errorf("unsupported bepusdt tradeTypes item: %s", item)
+			}
+			if _, exists := seen[item]; exists {
+				continue
+			}
+			seen[item] = struct{}{}
+			allowed = append(allowed, item)
+		}
+	}
+
+	return defaultType, allowed, nil
+}
+
+// BEpusdtConfigSupportsTradeType reports whether a BEpusdt instance config supports tradeType.
+// An empty tradeType matches any valid BEpusdt instance.
+func BEpusdtConfigSupportsTradeType(cfg map[string]string, tradeType string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(tradeType))
+	if normalized == "" {
+		return true
+	}
+	_, allowed, err := ParseBEpusdtTradeTypes(cfg)
+	if err != nil {
+		return false
+	}
+	for _, candidate := range allowed {
+		if candidate == normalized {
+			return true
+		}
+	}
+	return false
+}
 
 // Order status constants shared across payment and service layers.
 const (
@@ -90,6 +213,10 @@ func GetBasePaymentType(t string) string {
 		return TypeEasyPay
 	case t == TypeAirwallex:
 		return TypeAirwallex
+	case t == TypeBEpusdt:
+		return TypeBEpusdt
+	case t == TypeUSDT:
+		return TypeUSDT
 	case t == TypeStripe || t == TypeCard || t == TypeLink:
 		return TypeStripe
 	case len(t) >= len(TypeAlipay) && t[:len(TypeAlipay)] == TypeAlipay:
@@ -116,6 +243,7 @@ type CreatePaymentRequest struct {
 	// alipay.trade.precreate instead of alipay.trade.wap.pay.
 	AlipayMobilePrecreate bool
 	InstanceSubMethods    string // Comma-separated sub-methods from instance supported_types (for Stripe)
+	TradeType             string // Optional blockchain network trade type for BEpusdt (e.g. "usdt.bep20")
 }
 
 // CreatePaymentResultType describes the shape of the create-payment result.

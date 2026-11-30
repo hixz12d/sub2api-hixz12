@@ -25,6 +25,7 @@ Sub2API has a built-in payment system that enables user self-service top-up with
 | **Alipay (Direct)** | Desktop QR code, mobile Alipay redirect | Direct integration with Alipay Open Platform, returning desktop QR codes and mobile WAP/app launch links |
 | **WeChat Pay (Direct)** | Native QR, H5, MP/JSAPI Pay | Direct integration with WeChat Pay APIv3 with environment-aware routing |
 | **Stripe** | Card, Alipay, WeChat Pay, Link, etc. | International payments, multi-currency support |
+| **BEpusdt** | USDT (BEP20, TRC20, Polygon, Arbitrum, ERC20, Solana, TON, Aptos, X Layer, Plasma) | Self-hosted non-custodial USDT payment gateway; hosted checkout redirect, async webhook + active order polling fallback, no automatic refunds |
 
 > Alipay/WeChat Pay direct and EasyPay can both exist as backend provider instances, but the frontend always exposes only two visible buttons: `Alipay` and `WeChat Pay`. Admins choose exactly one source for each visible method: direct or EasyPay. Direct channels connect to payment APIs directly with lower fees; EasyPay aggregates through third-party platforms with easier setup.
 
@@ -69,10 +70,20 @@ Configure the following in Admin Dashboard **Settings → Payment Settings**:
 
 The current payment UX keeps the frontend method list unified and does not expose provider brands directly:
 
-- **Alipay**: when enabled, this button must be routed to either `Alipay (Direct)` or `EasyPay Alipay`
+- **Alipay**: when enabled, this button must be routed to `Alipay (Direct)`, `EasyPay Alipay`, or `PerPay Alipay`
 - **WeChat Pay**: when enabled, this button must be routed to either `WeChat Pay (Direct)` or `EasyPay WeChat`
+- **USDT**: when at least one `BEpusdt` instance is enabled, the frontend shows a single standalone `USDT` button. If enabled instances expose multiple networks, users select their preferred network in the same section after choosing `USDT`; if only one network is configured, orders are created directly on the default network
 - Each visible method can route to only one source at a time
 - If a visible method is enabled without a selected source, the frontend will not expose that method
+
+### Online Checkout Entry & Provider Linkage
+
+Admin Dashboard **Settings → Payment Settings** provides two switches controlling online checkout availability:
+
+- **Online checkout entry**: enabled by default. Turning it off blocks new online payment orders while keeping existing order queries, recovery, and payment webhooks working. External recharge methods are controlled by their own independent switches.
+- **Link purchase entry to online providers**: disabled by default. When enabled, online checkout remains open as long as **at least one online payment provider instance** (such as PerPay, BEpusdt, EasyPay, Alipay, WeChat Pay, Stripe, or Airwallex) is enabled, and automatically closes when all online providers are disabled or removed. Manually turning off **Enable Payment** or **Online checkout entry** always takes highest priority.
+
+Linkage evaluates only the enabled state of backend provider instances; it does not probe upstream gateway availability or alter upstream store settings, and closing the entry never cancels or modifies existing orders. After saving settings or toggling provider instances, the active admin session refreshes immediately, other open sessions read the updated state on reload or revisit, and the order creation endpoint always enforces the latest switches.
 
 ### Load Balance Strategies
 
@@ -154,6 +165,41 @@ International payment platform supporting multiple payment methods and currencie
 | **Publishable Key** | Stripe publishable key (`pk_live_...` or `pk_test_...`) | Yes |
 | **Webhook Secret** | Stripe Webhook signing secret (`whsec_...`) | Yes |
 
+### BEpusdt (Self-Hosted USDT Gateway)
+
+Native integration with the open-source self-hosted [BEpusdt](https://github.com/v03413/bepusdt) gateway (targeting `v1.24.4`). Receives USDT directly into public Web3 wallet addresses without storing private keys or seed phrases on the server, supporting both balance top-ups and subscription plans. Multiple instances can be load-balanced and automatically filtered by the user's selected network (`trade_type`).
+
+#### BEpusdt Prerequisites
+
+1. Deploy and run a self-hosted BEpusdt service behind a publicly reachable HTTPS domain (e.g., `https://upay.example.com`).
+2. In the BEpusdt admin dashboard, add at least one public Web3 receiving wallet address for each network you plan to enable (public addresses only — never place private keys or seed phrases on the server).
+3. In BEpusdt system settings, set `api_app_uri` to your public HTTPS checkout origin (e.g., `https://upay.example.com`) so the returned `payment_url` opens correctly.
+4. Copy `api_auth_token` from BEpusdt system settings for the `apiToken` field in Sub2API.
+
+#### Configuration Fields
+
+| Parameter | Config Key | Description | Required |
+|-----------|------------|-------------|----------|
+| **API Base URL** | `apiBase` | Public HTTP(S) origin of your BEpusdt gateway (e.g., `https://upay.example.com`), without path, query string, or trailing slash | Yes |
+| **API Auth Token** | `apiToken` | `api_auth_token` from BEpusdt settings, used for request signing and webhook verification (sensitive; stored encrypted, leave empty when editing to keep existing value) | Yes |
+| **Default USDT Network** | `tradeType` | Default USDT network used when none is specified (defaults to `usdt.bep20`) | No (default `usdt.bep20`) |
+| **Available USDT Networks** | `tradeTypes` | Networks exposed to users on checkout (configured as multi-select chips in admin; stored comma-separated). Leave empty or select only the default network to pay directly on the default network; select multiple networks to let users choose after picking `USDT`. Deduplicated server-side with `tradeType` kept first | No |
+| **Payment Currency** | `currency` | Fiat pricing currency, defaults to `CNY`; supports `CNY`, `USD`, `JPY`, `EUR`, and `GBP`. BEpusdt checkout converts the fiat amount to USDT at live rates | No (default `CNY`) |
+| **Notify URL** | `notifyUrl` | Auto-generated from your site domain as `https://your-domain.com/api/v1/payment/webhook/bepusdt` | Auto-generated |
+| **Return URL** | `returnUrl` | Auto-generated from your site domain as `https://your-domain.com/payment/result` (preserves signed result parameters on same-origin requests) | Auto-generated |
+
+**Supported Networks (`tradeType` / `tradeTypes` values)**:
+
+- `usdt.bep20` (BEP20 / BSC, default), `usdt.trc20` (TRC20 / TRON), `usdt.polygon` (Polygon), `usdt.arbitrum` (Arbitrum), `usdt.erc20` (ERC20 / Ethereum), `usdt.solana` (Solana), `usdt.ton` (TON), `usdt.aptos` (Aptos), `usdt.xlayer` (X Layer), `usdt.plasma` (Plasma)
+
+#### Signing, Safe Cold Start & Refund Notes
+
+- **Signature protocol**: order creation (`POST /api/v1/order/create-transaction`), order cancellation (`POST /api/v1/order/cancel-transaction`), and webhook callbacks use BEpusdt's MD5 signature scheme (omit `signature`, `null`, and empty strings while keeping `0` and `false`; sort keys in ASCII order; join as `k=v&...`; append `apiToken`; compute 32-char lowercase MD5 and verify in constant time).
+- **Upstream confirmation & polling fallback**: after verifying a `status == 2` (paid) webhook, Sub2API queries `POST /api/v1/pay/info` to confirm upstream status, `order_id`, fiat amount (tolerance `0.01`), and currency before fulfillment. Both the user waiting view and the background reconciliation job also poll pending BEpusdt orders to recover delayed callbacks.
+- **Pending-order config protection**: while pending orders exist on an instance, modifying `apiBase`, `apiToken`, `currency`, `notifyUrl`, or `returnUrl` is blocked to protect in-flight order lookups and webhook verification.
+- **Safe cold start**: if your Web3 receiving wallets are not ready yet, you can pre-create the BEpusdt instance in Sub2API while keeping it **disabled**, then enable it once receiving addresses are added in BEpusdt and `api_app_uri` plus public webhook reachability are verified.
+- **No automatic refunds**: BEpusdt monitors addresses without custody of private keys, so automatic on-chain refunds are not supported and refund toggles are hidden/disabled in the admin UI. Handle refunds manually from your wallet and reconcile user balances or subscriptions separately.
+
 ---
 
 ## Provider Instance Management
@@ -189,14 +235,24 @@ Payment callbacks are essential for the payment system to work correctly.
 
 When adding a provider, the system auto-generates callback URLs from your site domain:
 
-| Provider | Callback Path |
-|----------|-------------|
-| **EasyPay** | `https://your-domain.com/api/v1/payment/webhook/easypay` |
-| **Alipay (Direct)** | `https://your-domain.com/api/v1/payment/webhook/alipay` |
-| **WeChat Pay (Direct)** | `https://your-domain.com/api/v1/payment/webhook/wxpay` |
-| **Stripe** | `https://your-domain.com/api/v1/payment/webhook/stripe` |
+| Provider | Callback Path | Method & Success Response |
+|----------|---------------|---------------------------|
+| **EasyPay** | `https://your-domain.com/api/v1/payment/webhook/easypay` | `GET` / `POST`, plain text `success` |
+| **PerPay** | `https://your-domain.com/api/v1/payment/webhook/perpay` | `POST`, JSON ACK |
+| **BEpusdt** | `https://your-domain.com/api/v1/payment/webhook/bepusdt` | `POST`, plain text `ok` |
+| **Alipay (Direct)** | `https://your-domain.com/api/v1/payment/webhook/alipay` | `POST`, plain text `success` |
+| **WeChat Pay (Direct)** | `https://your-domain.com/api/v1/payment/webhook/wxpay` | `POST`, JSON `{"code":"SUCCESS","message":"成功"}` |
+| **Stripe** | `https://your-domain.com/api/v1/payment/webhook/stripe` | `POST`, HTTP `200` |
 
-> Replace `your-domain.com` with your actual domain. For EasyPay / Alipay / WeChat Pay, the callback URL is auto-filled when adding the provider — no manual configuration needed.
+> Replace `your-domain.com` with your actual domain. For EasyPay / PerPay / BEpusdt / Alipay / WeChat Pay, the callback URL is auto-filled when adding the provider — no manual configuration needed.
+
+### BEpusdt Webhook Notes
+
+- Sub2API automatically includes `notify_url` (`https://your-domain.com/api/v1/payment/webhook/bepusdt`) on every order creation request, so you do not need to hardcode a single callback URL in BEpusdt.
+- BEpusdt delivers order updates as `POST` JSON payloads:
+  - `status == 2` (paid): fulfilled only after signature verification passes and upstream confirmation via `/api/v1/pay/info` matches status, `order_id`, amount, and currency; responds with HTTP `200` plain text `ok`.
+  - `status == 1` (waiting), `3` (expired), or `6` (failed): safely ignored after signature verification passes, returning HTTP `200` plain text `ok`.
+  - Signature failures return HTTP `400`; transient upstream confirmation or internal errors return HTTP `503` so BEpusdt retries with backoff.
 
 ### Stripe Webhook Setup
 
@@ -231,7 +287,8 @@ User selects amount and payment method
   ├─ EasyPay     → QR code / H5 redirect
   ├─ Alipay      → Desktop QR payload (Face-to-Face preferred, Website Pay fallback) / mobile Alipay redirect
   ├─ WeChat Pay  → Desktop Native QR / non-WeChat H5 / in-WeChat JSAPI
-  └─ Stripe      → Payment Element (card/Alipay/WeChat/etc.)
+  ├─ Stripe      → Payment Element (card/Alipay/WeChat/etc.)
+  └─ BEpusdt     → Hosted checkout redirect (on-chain USDT transfer)
        │
        ▼
   Webhook callback verified → Order PAID

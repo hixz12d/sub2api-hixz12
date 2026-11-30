@@ -479,13 +479,13 @@
 
   /* 彩色按钮的光晕：常态 shadow-md、悬停 shadow-lg 的形状，颜色取各按钮的 --tw-shadow-color */
   :where(html[data-ui='classic'])
-    :is(.btn-primary, .btn-danger, .btn-success, .btn-warning, .btn-stripe, .btn-airwallex, .btn-alipay, .btn-wxpay) {
+    :is(.btn-primary, .btn-danger, .btn-success, .btn-warning, .btn-stripe, .btn-airwallex, .btn-alipay, .btn-wxpay, .btn-usdt) {
     --tw-shadow: 0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);
     box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
   }
 
   :where(html[data-ui='classic'])
-    :is(.btn-primary, .btn-danger, .btn-success, .btn-warning, .btn-stripe, .btn-airwallex, .btn-alipay, .btn-wxpay):hover {
+    :is(.btn-primary, .btn-danger, .btn-success, .btn-warning, .btn-stripe, .btn-airwallex, .btn-alipay, .btn-wxpay, .btn-usdt):hover {
     --tw-shadow: 0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);
   }
 
@@ -618,6 +618,22 @@
 
   :where(html[data-ui='classic']) .btn-wxpay:is(.dark *) {
     --tw-shadow-color: rgb(43 183 65 / 0.2);
+  }
+
+  :where(html[data-ui='classic']) .btn-usdt {
+    @apply bg-[#26A17B] text-white;
+    @apply hover:bg-[#1E8A68];
+    @apply active:bg-[#177256];
+    @apply dark:bg-[#26A17B] dark:hover:bg-[#2EB68C];
+    --tw-shadow-color: rgb(38 161 123 / 0.25);
+  }
+
+  :where(html[data-ui='classic']) .btn-usdt:hover {
+    --tw-shadow-color: rgb(38 161 123 / 0.3);
+  }
+
+  :where(html[data-ui='classic']) .btn-usdt:is(.dark *) {
+    --tw-shadow-color: rgb(38 161 123 / 0.2);
   }
 
   :where(html[data-ui='classic']) .btn-sm {
@@ -1145,6 +1161,11 @@
 
   :where(html:not([data-ui='classic'])) .btn-wxpay {
     @apply bg-[#2BB741] text-white hover:bg-[#24a038] active:bg-[#1d8a2f];
+  }
+
+  :where(html:not([data-ui='classic'])) .btn-usdt {
+    @apply bg-[#26A17B] text-white hover:bg-[#1E8A68] active:bg-[#177256];
+    @apply dark:bg-[#26A17B] dark:hover:bg-[#2EB68C];
   }
 
   :where(html:not([data-ui='classic'])) .btn-sm {

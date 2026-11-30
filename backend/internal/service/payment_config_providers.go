@@ -112,6 +112,7 @@ var pendingOrderStatuses = []string{
 // stripe publishableKey) are returned in plaintext by the admin GET API.
 var providerSensitiveConfigFields = map[string]map[string]struct{}{
 	payment.TypePerPay:    {"apisecret": {}, "webhooksecret": {}},
+	payment.TypeBEpusdt:   {"apitoken": {}},
 	payment.TypeEasyPay:   {"pkey": {}},
 	payment.TypeAlipay:    {"privatekey": {}, "publickey": {}, "alipaypublickey": {}},
 	payment.TypeWxpay:     {"privatekey": {}, "apiv3key": {}, "publickey": {}},
@@ -125,6 +126,7 @@ var providerSensitiveConfigFields = map[string]map[string]struct{}{
 // webhook/refund verification.
 var providerPendingOrderProtectedConfigFields = map[string]map[string]struct{}{
 	payment.TypePerPay:    {"apisecret": {}, "webhooksecret": {}, "apibase": {}, "notifyurl": {}, "returnurl": {}},
+	payment.TypeBEpusdt:   {"apitoken": {}, "apibase": {}, "currency": {}, "notifyurl": {}, "returnurl": {}},
 	payment.TypeEasyPay:   {"pkey": {}, "pid": {}},
 	payment.TypeAlipay:    {"privatekey": {}, "publickey": {}, "alipaypublickey": {}, "appid": {}},
 	payment.TypeWxpay:     {"privatekey": {}, "apiv3key": {}, "publickey": {}, "appid": {}, "mpappid": {}, "mchid": {}, "publickeyid": {}, "certserial": {}},
@@ -181,6 +183,7 @@ func (s *PaymentConfigService) countPendingOrdersByPlan(ctx context.Context, pla
 
 var validProviderKeys = map[string]bool{
 	payment.TypePerPay:  true,
+	payment.TypeBEpusdt: true,
 	payment.TypeEasyPay: true, payment.TypeAlipay: true, payment.TypeWxpay: true, payment.TypeStripe: true, payment.TypeAirwallex: true,
 }
 
@@ -189,11 +192,19 @@ func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req C
 	if req.ProviderKey == payment.TypePerPay && (typesStr != payment.TypeAlipay || req.RefundEnabled || req.AllowUserRefund) {
 		return nil, infraerrors.BadRequest("VALIDATION_ERROR", "PerPay supports Alipay only and does not execute refunds")
 	}
+	if req.ProviderKey == payment.TypeBEpusdt && (typesStr != payment.TypeUSDT || req.RefundEnabled || req.AllowUserRefund) {
+		return nil, infraerrors.BadRequest("VALIDATION_ERROR", "BEpusdt supports USDT only and does not execute refunds")
+	}
 	if err := validateProviderRequest(req.ProviderKey, req.Name, typesStr); err != nil {
 		return nil, err
 	}
 	if req.ProviderKey == payment.TypeEasyPay {
 		if err := validateEasyPayCustomMethods(req.Config, typesStr); err != nil {
+			return nil, err
+		}
+	}
+	if req.ProviderKey == payment.TypeBEpusdt {
+		if err := validateBEpusdtBasicConfig(req.Config); err != nil {
 			return nil, err
 		}
 	}
@@ -291,6 +302,23 @@ func easyPayCustomMethodTypeConflictsWithBuiltin(methodType string) bool {
 	return strings.HasPrefix(methodType, payment.TypeAlipay) || strings.HasPrefix(methodType, payment.TypeWxpay)
 }
 
+func validateBEpusdtBasicConfig(config map[string]string) error {
+	if config == nil {
+		return nil
+	}
+	if rawCurrency := strings.TrimSpace(config["currency"]); rawCurrency != "" {
+		if _, err := payment.NormalizeBEpusdtCurrency(rawCurrency); err != nil {
+			return infraerrors.BadRequest("VALIDATION_ERROR", err.Error())
+		}
+	}
+	if strings.TrimSpace(config["tradeType"]) != "" || strings.TrimSpace(config["tradeTypes"]) != "" {
+		if _, _, err := payment.ParseBEpusdtTradeTypes(config); err != nil {
+			return infraerrors.BadRequest("VALIDATION_ERROR", err.Error())
+		}
+	}
+	return nil
+}
+
 // UpdateProviderInstance updates a provider instance by ID (patch semantics).
 // NOTE: This function exceeds 30 lines due to per-field nil-check patch update
 // boilerplate and pending-order safety checks.
@@ -321,6 +349,9 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 	}
 	if current.ProviderKey == payment.TypePerPay && (nextSupportedTypes != payment.TypeAlipay || (req.RefundEnabled != nil && *req.RefundEnabled) || (req.AllowUserRefund != nil && *req.AllowUserRefund)) {
 		return nil, infraerrors.BadRequest("VALIDATION_ERROR", "PerPay supports Alipay only and does not execute refunds")
+	}
+	if current.ProviderKey == payment.TypeBEpusdt && (nextSupportedTypes != payment.TypeUSDT || (req.RefundEnabled != nil && *req.RefundEnabled) || (req.AllowUserRefund != nil && *req.AllowUserRefund)) {
+		return nil, infraerrors.BadRequest("VALIDATION_ERROR", "BEpusdt supports USDT only and does not execute refunds")
 	}
 	if err := s.validateVisibleMethodEnablementConflicts(ctx, id, current.ProviderKey, nextSupportedTypes, nextEnabled); err != nil {
 		return nil, err
@@ -365,6 +396,11 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 	}
 	if current.ProviderKey == payment.TypeEasyPay {
 		if err := validateEasyPayCustomMethods(configToValidate, nextSupportedTypes); err != nil {
+			return nil, err
+		}
+	}
+	if current.ProviderKey == payment.TypeBEpusdt {
+		if err := validateBEpusdtBasicConfig(configToValidate); err != nil {
 			return nil, err
 		}
 	}

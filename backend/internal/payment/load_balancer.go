@@ -47,7 +47,10 @@ type DefaultLoadBalancer struct {
 
 type contextKey string
 
-const wxpayJSAPIAppIDContextKey contextKey = "payment.wxpay.jsapi_app_id"
+const (
+	wxpayJSAPIAppIDContextKey  contextKey = "payment.wxpay.jsapi_app_id"
+	bepusdtTradeTypeContextKey contextKey = "payment.bepusdt.trade_type"
+)
 
 // NewDefaultLoadBalancer creates a new load balancer.
 func NewDefaultLoadBalancer(db *dbent.Client, encryptionKey []byte) *DefaultLoadBalancer {
@@ -68,6 +71,22 @@ func wxpayJSAPIAppIDFromContext(ctx context.Context) string {
 	}
 	appID, _ := ctx.Value(wxpayJSAPIAppIDContextKey).(string)
 	return strings.TrimSpace(appID)
+}
+
+func WithBEpusdtTradeType(ctx context.Context, tradeType string) context.Context {
+	tradeType = strings.ToLower(strings.TrimSpace(tradeType))
+	if tradeType == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, bepusdtTradeTypeContextKey, tradeType)
+}
+
+func bepusdtTradeTypeFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	tradeType, _ := ctx.Value(bepusdtTradeTypeContextKey).(string)
+	return strings.ToLower(strings.TrimSpace(tradeType))
 }
 
 // instanceCandidate pairs an instance with its pre-fetched daily usage.
@@ -137,6 +156,7 @@ func (lb *DefaultLoadBalancer) queryEnabledInstances(
 
 	var matched []*dbent.PaymentProviderInstance
 	expectedWxpayJSAPIAppID := wxpayJSAPIAppIDFromContext(ctx)
+	expectedBEpusdtTradeType := bepusdtTradeTypeFromContext(ctx)
 	for _, inst := range instances {
 		// Stripe: match by provider_key because supported_types lists sub-types (card,link,alipay,wxpay),
 		// not "stripe" itself. The checkout page aggregates all sub-types under "stripe".
@@ -152,6 +172,16 @@ func (lb *DefaultLoadBalancer) queryEnabledInstances(
 					continue
 				}
 				if resolveWxpayJSAPIAppID(config) != expectedWxpayJSAPIAppID {
+					continue
+				}
+			}
+			if expectedBEpusdtTradeType != "" && inst.ProviderKey == TypeBEpusdt {
+				config, cfgErr := lb.decryptConfig(inst.Config)
+				if cfgErr != nil {
+					slog.Warn("skip bepusdt instance with unreadable config during trade type filtering", "instance_id", inst.ID, "error", cfgErr)
+					continue
+				}
+				if !BEpusdtConfigSupportsTradeType(config, expectedBEpusdtTradeType) {
 					continue
 				}
 			}

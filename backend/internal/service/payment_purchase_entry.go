@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/Wei-Shaw/sub2api/ent/paymentproviderinstance"
-	"github.com/Wei-Shaw/sub2api/internal/payment"
 )
 
 // purchaseEntryAvailable gates new purchases only. Existing orders continue to
@@ -21,11 +20,10 @@ func (s *PaymentConfigService) purchaseEntryAvailable(ctx context.Context, cfg *
 		return false, nil
 	}
 	enabled, err := s.entClient.PaymentProviderInstance.Query().Where(
-		paymentproviderinstance.ProviderKeyEQ(payment.TypePerPay),
 		paymentproviderinstance.EnabledEQ(true),
 	).Exist(ctx)
 	if err != nil {
-		return false, fmt.Errorf("check PerPay purchase entry: %w", err)
+		return false, fmt.Errorf("check linked payment provider purchase entry: %w", err)
 	}
 	return enabled, nil
 }
