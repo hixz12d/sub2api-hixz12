@@ -7,17 +7,33 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-var codexSelectedPageName = regexp.MustCompile(`^codex_apps_selected_page_part_([1-9][0-9]*)_of_([1-9][0-9]*)$`)
+var (
+	codexSelectedPageName          = regexp.MustCompile(`^codex_apps_selected_page_part_([1-9][0-9]*)_of_([1-9][0-9]*)$`)
+	codexUntrustedContextName      = regexp.MustCompile(`^[A-Za-z0-9_]{1,128}$`)
+	codexFunctionCallOutputLiteral = []byte("function_call_output")
+	codexAgentNamespaceLiteral     = []byte("agent")
+)
+
+func mayContainStandaloneAgentCallOutput(body []byte) bool {
+	if !service.JSONMayEscapePlainASCII(body) &&
+		(!bytes.Contains(body, codexFunctionCallOutputLiteral) || !bytes.Contains(body, codexAgentNamespaceLiteral)) {
+		return false
+	}
+	return service.ResponsesInputHasStandaloneAgentFunctionCallOutput(body)
+}
+
+func isCodexPageContextName(name string) bool {
+	return name == "codex_apps_open_page" || codexSelectedPageName.MatchString(name)
+}
 
 // Codex injects external context as standalone outputs, without a model tool call.
 // Use the legacy user-message representation for HTTP Responses interoperability.
 func normalizeCodexUntrustedContext(body []byte) ([]byte, bool) {
-	if !mayContainCodexCallOutputCandidate(body,
-		"codex_apps_open_page", "codex_apps_selected_page_part_",
-		"browser_info", "terminal_info", "goal_objective", "untrusted_context", "untrusted_content", "ide_context", "proposed_plan",
-	) || !hasUniqueJSONMembers(body) {
+	if !mayContainStandaloneAgentCallOutput(body) || !hasUniqueJSONMembers(body) {
 		return body, false
 	}
 	var request map[string]json.RawMessage
@@ -54,7 +70,7 @@ func normalizeCodexUntrustedContext(body []byte) ([]byte, bool) {
 			continue
 		}
 		text := "<external_" + name + ">" + *output + "</external_" + name + ">"
-		if validCodexPageContext(name, *output) {
+		if isCodexPageContextName(name) {
 			text = "<external_" + name + ">\n" + *output + "\n</external_" + name + ">"
 		}
 		message := map[string]any{
@@ -88,9 +104,10 @@ func normalizeCodexUntrustedContext(body []byte) ([]byte, bool) {
 }
 
 func validCodexUntrustedContext(name, output string) bool {
+	if isCodexPageContextName(name) {
+		return validCodexPageContext(name, output)
+	}
 	switch name {
-	case "browser_info", "terminal_info", "goal_objective", "untrusted_context", "ide_context":
-		return strings.TrimSpace(output) != ""
 	case "untrusted_content":
 		// Codex's fallback for an unnamed context source can carry any text, including an empty value.
 		return true
@@ -98,7 +115,7 @@ func validCodexUntrustedContext(name, output string) bool {
 		// Codex splits an approved plan by byte length, so a chunk can be all whitespace.
 		return output != ""
 	default:
-		return validCodexPageContext(name, output)
+		return codexUntrustedContextName.MatchString(name) && strings.TrimSpace(output) != ""
 	}
 }
 

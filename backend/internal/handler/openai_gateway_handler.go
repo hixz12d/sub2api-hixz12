@@ -1952,8 +1952,15 @@ func (h *OpenAIGatewayHandler) validateFunctionCallOutputRequest(c *gin.Context,
 	}
 
 	if validation.HasFunctionCallOutputMissingCallID {
+		diag := inspectMissingCallIDRequest(body)
 		reqLog.Warn("openai.request_validation_failed",
 			zap.String("reason", "function_call_output_missing_call_id"),
+			zap.Int("missing_call_id_count", diag.Count),
+			zap.String("missing_call_id_item_type", diag.FirstItemType),
+			zap.String("missing_call_id_namespace", diag.FirstNamespace),
+			zap.String("missing_call_id_name", diag.FirstName),
+			zap.String("missing_call_id_output_type", diag.FirstOutputType),
+			zap.Bool("has_compaction", diag.HasCompaction),
 		)
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "function_call_output requires call_id on HTTP requests; continuation via previous_response_id is only supported on Responses WebSocket v2")
 		return false
@@ -1967,6 +1974,101 @@ func (h *OpenAIGatewayHandler) validateFunctionCallOutputRequest(c *gin.Context,
 	)
 	h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "function_call_output requires item_reference ids matching each call_id on HTTP requests; continuation via previous_response_id is only supported on Responses WebSocket v2")
 	return false
+}
+
+type missingCallIDDiagnostic struct {
+	Count           int
+	FirstItemType   string
+	FirstNamespace  string
+	FirstName       string
+	FirstOutputType string
+	HasCompaction   bool
+}
+
+func isValidationToolCallOutputType(typ string) bool {
+	switch strings.TrimSpace(typ) {
+	case "function_call_output",
+		"tool_search_output",
+		"custom_tool_call_output",
+		"mcp_tool_call_output":
+		return true
+	default:
+		return false
+	}
+}
+
+func inspectMissingCallIDRequest(body []byte) missingCallIDDiagnostic {
+	var diag missingCallIDDiagnostic
+	input := gjson.GetBytes(body, "input")
+	if !input.IsArray() {
+		return diag
+	}
+	input.ForEach(func(_, item gjson.Result) bool {
+		if !item.IsObject() {
+			return true
+		}
+		itemType := strings.TrimSpace(item.Get("type").String())
+		if itemType == "compaction" {
+			diag.HasCompaction = true
+			return true
+		}
+		if !isValidationToolCallOutputType(itemType) {
+			return true
+		}
+		if strings.TrimSpace(item.Get("call_id").String()) != "" {
+			return true
+		}
+		diag.Count++
+		if diag.Count == 1 {
+			diag.FirstItemType = itemType
+			diag.FirstNamespace = truncateUTF8Bytes(item.Get("namespace").String(), 64)
+			diag.FirstName = truncateUTF8Bytes(item.Get("name").String(), 128)
+			diag.FirstOutputType = gjsonValueTypeName(item.Get("output"))
+		}
+		return true
+	})
+	return diag
+}
+
+func gjsonValueTypeName(v gjson.Result) string {
+	if !v.Exists() {
+		return "missing"
+	}
+	switch v.Type {
+	case gjson.String:
+		return "string"
+	case gjson.Number:
+		return "number"
+	case gjson.True, gjson.False:
+		return "bool"
+	case gjson.Null:
+		return "null"
+	case gjson.JSON:
+		if v.IsArray() {
+			return "array"
+		}
+		if v.IsObject() {
+			return "object"
+		}
+	}
+	return "unknown"
+}
+
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	end := 0
+	for i := range s {
+		if i > maxBytes {
+			break
+		}
+		end = i
+	}
+	return s[:end]
 }
 
 func normalizeCodexDelegationBootstrap(body []byte) ([]byte, bool) {

@@ -111,6 +111,7 @@ disable_response_storage = true
 name = "OpenAI"
 base_url = "${escapedBase}"
 wire_api = "responses"
+supports_websockets = true
 ${authBlock}`
 
   return {
