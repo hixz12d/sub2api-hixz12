@@ -3,6 +3,7 @@ package handler
 import (
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -114,6 +115,29 @@ type modelPlazaDetailResponse struct {
 	UpdatedAt        *string                         `json:"updated_at"`
 }
 
+// modelPlazaPoolAccount 号池逐号匿名额度条（隐私白名单：只有排序编号、状态、窗口剩余与取整时间；
+// 严禁加入账号 ID、名称、备注、邮箱、UUID、上游、代理、并发、优先级、倍率、套餐/等级、错误信息等字段）。
+type modelPlazaPoolAccount struct {
+	Index                int     `json:"index"`
+	Status               string  `json:"status"`
+	RecoverAt            *string `json:"recover_at,omitempty"`
+	FiveHourRemainingPct *int    `json:"five_hour_remaining_pct,omitempty"`
+	FiveHourResetAt      *string `json:"five_hour_reset_at,omitempty"`
+	WeeklyRemainingPct   *int    `json:"weekly_remaining_pct,omitempty"`
+	WeeklyResetAt        *string `json:"weekly_reset_at,omitempty"`
+}
+
+// modelPlazaPoolTransparency 号池实时额度汇总（隐私白名单字段）。
+type modelPlazaPoolTransparency struct {
+	FiveHourRemainingPct *int                    `json:"five_hour_remaining_pct,omitempty"`
+	WeeklyRemainingPct   *int                    `json:"weekly_remaining_pct,omitempty"`
+	AvailableAccounts    int                     `json:"available_accounts"`
+	TotalAccounts        int                     `json:"total_accounts"`
+	NextRecoverAt        *string                 `json:"next_recover_at,omitempty"`
+	UpdatedAt            *string                 `json:"updated_at,omitempty"`
+	Accounts             []modelPlazaPoolAccount `json:"accounts"`
+}
+
 // modelPlazaGroup 广场分组条目（白名单字段）。
 type modelPlazaGroup struct {
 	ID                 int64                         `json:"id"`
@@ -131,6 +155,8 @@ type modelPlazaGroup struct {
 	IsAuthorized       bool                          `json:"is_authorized"`
 	ShowcaseBadge      string                        `json:"showcase_badge,omitempty"`
 	PoolStatus         *service.PlazaGroupPoolStatus `json:"pool_status,omitempty"`
+	// PoolTransparency 号池实时额度（仅开关打开的 Claude 分组；开关关闭或不满足条件时省略）。
+	PoolTransparency *modelPlazaPoolTransparency `json:"pool_transparency,omitempty"`
 	// 生图独立倍率：为 true 时图片计费模型的实付倍率取 ImageRateMultiplier，
 	// 不取分组/用户专属倍率。
 	ImageRateIndependent bool    `json:"image_rate_independent"`
@@ -359,6 +385,7 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 		IsAuthorized:              g.IsAuthorized,
 		ShowcaseBadge:             g.ShowcaseBadge,
 		PoolStatus:                g.PoolStatus,
+		PoolTransparency:          toModelPlazaPoolTransparency(g.PoolTransparency),
 		ImageRateIndependent:      g.ImageRateIndependent,
 		ImageRateMultiplier:       g.ImageRateMultiplier,
 		VideoRateIndependent:      g.VideoRateIndependent,
@@ -372,6 +399,51 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 		}
 	}
 	return dto
+}
+
+// toModelPlazaPoolTransparency 把号池快照逐字段拷贝成白名单 DTO（service 结构由缓存共享，只读不改）；nil 透传（JSON 省略）。
+func toModelPlazaPoolTransparency(p *service.PlazaPoolTransparency) *modelPlazaPoolTransparency {
+	if p == nil {
+		return nil
+	}
+	accounts := make([]modelPlazaPoolAccount, 0, len(p.Accounts))
+	for i := range p.Accounts {
+		slot := &p.Accounts[i]
+		accounts = append(accounts, modelPlazaPoolAccount{
+			Index:                slot.Index,
+			Status:               slot.Status,
+			RecoverAt:            formatModelPlazaPoolTime(slot.RecoverAt),
+			FiveHourRemainingPct: copyModelPlazaPoolPct(slot.FiveHourRemainingPct),
+			FiveHourResetAt:      formatModelPlazaPoolTime(slot.FiveHourResetAt),
+			WeeklyRemainingPct:   copyModelPlazaPoolPct(slot.WeeklyRemainingPct),
+			WeeklyResetAt:        formatModelPlazaPoolTime(slot.WeeklyResetAt),
+		})
+	}
+	return &modelPlazaPoolTransparency{
+		FiveHourRemainingPct: copyModelPlazaPoolPct(p.FiveHourRemainingPct),
+		WeeklyRemainingPct:   copyModelPlazaPoolPct(p.WeeklyRemainingPct),
+		AvailableAccounts:    p.AvailableAccounts,
+		TotalAccounts:        p.TotalAccounts,
+		NextRecoverAt:        formatModelPlazaPoolTime(p.NextRecoverAt),
+		UpdatedAt:            formatModelPlazaPoolTime(p.UpdatedAt),
+		Accounts:             accounts,
+	}
+}
+
+func formatModelPlazaPoolTime(t *time.Time) *string {
+	if t == nil || t.IsZero() {
+		return nil
+	}
+	s := t.UTC().Format(time.RFC3339)
+	return &s
+}
+
+func copyModelPlazaPoolPct(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 // toModelPlazaTimePricing 转换分时倍率；nil 透传（JSON 省略）。

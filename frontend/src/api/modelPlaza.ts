@@ -70,6 +70,37 @@ export interface PlazaGroupPoolStatus {
   last_probe_at?: string | null
 }
 
+/** 号池逐号状态：可用 / 冷却中 / 暂无数据 / 不可用。 */
+export type PlazaPoolAccountStatus = 'available' | 'cooling' | 'no_data' | 'unavailable'
+
+/** 号池里单个号的匿名额度条（不含号的任何身份信息）。 */
+export interface PlazaPoolAccountSlot {
+  /** 匿名编号，1 号～N 号（后端已排好序）。 */
+  index: number
+  status: PlazaPoolAccountStatus
+  /** 冷却中才有，预计恢复时间（RFC3339 UTC，已向上取整到 10 分钟）。 */
+  recover_at?: string
+  /** 5 小时窗口剩余 %（0～100，5 的倍数）；无数据省略。 */
+  five_hour_remaining_pct?: number
+  five_hour_reset_at?: string
+  /** 本周窗口剩余 %（0～100，5 的倍数）；无数据省略。 */
+  weekly_remaining_pct?: number
+  weekly_reset_at?: string
+}
+
+/** 分组号池实时额度（仅开启号池透明的 Claude 分组返回）。 */
+export interface PlazaPoolTransparency {
+  five_hour_remaining_pct?: number
+  weekly_remaining_pct?: number
+  available_accounts: number
+  total_accounts: number
+  /** 冷却中号里最早的预计恢复时间；没有冷却中的号省略。 */
+  next_recover_at?: string
+  /** 数据采样时间（已向下取整到 5 分钟）；从未采样省略。 */
+  updated_at?: string
+  accounts: PlazaPoolAccountSlot[]
+}
+
 /** 原模型一致核验状态（非 GPT 对话模型返回 unsupported）。 */
 export type PlazaConsistencyState =
   | 'verified'
@@ -220,6 +251,8 @@ export interface ModelPlazaGroup {
   showcase_badge?: string
   /** 分组级服务池 24h 可用性状态与心跳。 */
   pool_status?: PlazaGroupPoolStatus | null
+  /** 号池实时额度（开关关闭或号数不足时省略）。 */
+  pool_transparency?: PlazaPoolTransparency | null
   /** 生图独立倍率：true 时图片计费模型的实付倍率取 image_rate_multiplier，不取分组/专属倍率。 */
   image_rate_independent: boolean
   image_rate_multiplier: number

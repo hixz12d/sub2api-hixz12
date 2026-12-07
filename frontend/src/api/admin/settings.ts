@@ -24,6 +24,8 @@ export interface ModelPlazaCatalogGroupConfig {
   enabled: boolean;
   showcase_public?: boolean;
   showcase_badge?: string;
+  /** 号池透明：广场展示号池实时额度与匿名逐号额度条（仅 Claude 分组生效，默认 false）。 */
+  pool_transparency?: boolean;
   models: string[];
   bare_aliases?: string[];
   model_notes?: Record<string, string>;

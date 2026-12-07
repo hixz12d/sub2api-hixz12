@@ -91,6 +91,8 @@ export default {
             showcasePublicHint: '开启后，专属分组也会对未授权或匿名用户展示价格与状态，并提示联系管理员开通',
             showcaseBadge: '内测/橱窗徽章',
             showcaseBadgePlaceholder: '例如：内测·联系管理员开通',
+            poolTransparency: '号池透明（仅 Claude 分组）',
+            poolTransparencyHint: '开启后，模型广场对能看到该分组的所有人（含未登录访客）展示号池实时额度和每个号的匿名额度条；只对 Claude（Anthropic）分组生效，号数少于 3 个时不展示',
             models: '上架模型列表',
             modelsPlaceholder: '每行一个或用英文逗号分隔模型 ID',
             modelsHint: '按顺序展示；同系列带 -low/-medium/-high/-xhigh 等后缀的 2 档以上模型会自动折叠',

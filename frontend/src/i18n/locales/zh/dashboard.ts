@@ -804,6 +804,33 @@ export default {
       unauthorizedHint: '当前分组仅供预览价格与状态，如需调用请联系管理员开通访问权限',
       groupFallbackTooltip: '单模型近 24h 真实调用不足 20 次，当前展示同分组服务池近 24h 可用率与探测心跳'
     },
+    poolTransparency: {
+      title: '号池实时额度',
+      fiveHour: '5 小时剩余',
+      weekly: '本周剩余',
+      fiveHourShort: '5h',
+      weeklyShort: '本周',
+      available: '可用 {available} / {total} 号',
+      availableShort: '可用 {available}/{total}',
+      nextRecover: '最近恢复 {time}',
+      updatedAt: '更新于 {time}',
+      noSample: '暂无采样',
+      accountsLabel: '逐号额度',
+      accountIndex: '{index} 号',
+      resetAt: '{time} 重置',
+      todayAt: '今天 {time}',
+      tomorrowAt: '明天 {time}',
+      expand: '展开逐号额度',
+      collapse: '收起逐号额度',
+      note: '额度来自上游返回的实时用量，按 5% 取整；号的名称和等级不公开',
+      status: {
+        available: '可用',
+        cooling: '冷却中',
+        coolingUntil: '冷却中 · 预计 {time} 恢复',
+        noData: '暂无数据',
+        unavailable: '不可用'
+      }
+    },
     detail: {
       noModels: '该分组暂未配置模型',
       noPricing: '未配置定价',

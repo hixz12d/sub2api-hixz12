@@ -861,6 +861,7 @@ func equalModelPlazaCatalogConfig(before, after service.ModelPlazaCatalogConfig)
 		if bg.Enabled != ag.Enabled ||
 			bg.ShowcasePublic != ag.ShowcasePublic ||
 			bg.ShowcaseBadge != ag.ShowcaseBadge ||
+			bg.PoolTransparency != ag.PoolTransparency ||
 			!equalStringSlice(bg.Models, ag.Models) ||
 			!equalStringSlice(bg.BareAliases, ag.BareAliases) ||
 			!equalStringMap(bg.ModelNotes, ag.ModelNotes) {

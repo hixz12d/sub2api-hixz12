@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
@@ -105,6 +106,10 @@ type PlazaGroup struct {
 	IsAuthorized bool
 	// PoolStatus 分组级服务池 24h 可用性状态与 12 格心跳（由 EnrichVisibleGroups 填充）。
 	PoolStatus *PlazaGroupPoolStatus
+	// PoolTransparency 号池实时额度匿名快照（仅目录开关打开的 anthropic 分组，由 EnrichVisibleGroups 填充；缓存共享，只读）。
+	PoolTransparency *PlazaPoolTransparency
+	// poolTransparencyEnabled 目录配置打开了号池透明开关且分组为 anthropic 平台（包内标记）。
+	poolTransparencyEnabled bool
 	// 图片按次实付倍率：ImageRateIndependent 为 true 时，图片计费模型的实付
 	// = 档位价 × ImageRateMultiplier，不乘分组/用户专属倍率（与计费口径一致）。
 	ImageRateIndependent bool
@@ -130,6 +135,10 @@ type ModelPlazaService struct {
 	metricsCache   *ModelPlazaMetricsCache
 	settingService *SettingService
 	accountRepo    AccountRepository
+
+	// 号池透明快照的每实例内存缓存（按 groupID）。
+	poolTransparencyMu    sync.Mutex
+	poolTransparencyCache map[int64]plazaPoolTransparencyCacheEntry
 }
 
 // NewModelPlazaService 创建模型广场服务。
@@ -365,6 +374,7 @@ func (s *ModelPlazaService) listGroupsFromCatalog(ctx context.Context, catalogCf
 		pg := newPlazaGroupFromEntity(g)
 		pg.ShowcasePublic = cfgGroup.ShowcasePublic
 		pg.ShowcaseBadge = strings.TrimSpace(cfgGroup.ShowcaseBadge)
+		pg.poolTransparencyEnabled = cfgGroup.PoolTransparency && g.Platform == PlatformAnthropic
 		if len(cfgGroup.BareAliases) > 0 {
 			pg.BareAliases = append([]string(nil), cfgGroup.BareAliases...)
 		}
@@ -759,6 +769,9 @@ func (s *ModelPlazaService) EnrichVisibleGroups(
 	for i := range visible {
 		g := visible[i]
 		g.PoolStatus = plazaBuildGroupPoolStatus(g, listSnap)
+		if g.poolTransparencyEnabled {
+			g.PoolTransparency = s.getPoolTransparency(ctx, g.ID)
+		}
 		models := make([]PlazaModel, len(g.Models))
 		for j := range g.Models {
 			m := g.Models[j]

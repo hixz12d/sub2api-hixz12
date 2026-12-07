@@ -91,6 +91,8 @@ export default {
             showcasePublicHint: 'When enabled, exclusive groups remain visible in preview mode with an access prompt',
             showcaseBadge: 'Showcase Badge',
             showcaseBadgePlaceholder: 'e.g. Preview · Contact Admin',
+            poolTransparency: 'Pool Transparency (Claude groups only)',
+            poolTransparencyHint: 'When enabled, everyone who can see this group in the Model Plaza (including anonymous visitors) sees the live pool quota and an anonymous quota bar per account. Only applies to Claude (Anthropic) groups with at least 3 accounts.',
             models: 'Listed Models',
             modelsPlaceholder: 'One model ID per line or comma-separated',
             modelsHint: 'Displayed in order; families with 2+ effort suffixes (-low/-medium/-high/-xhigh) fold automatically',

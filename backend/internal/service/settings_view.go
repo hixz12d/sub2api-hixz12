@@ -338,12 +338,14 @@ type DefaultSubscriptionSetting struct {
 
 // ModelPlazaCatalogGroupConfig 单分组的模型广场上架配置。
 type ModelPlazaCatalogGroupConfig struct {
-	Enabled        bool              `json:"enabled"`
-	ShowcasePublic bool              `json:"showcase_public"`
-	ShowcaseBadge  string            `json:"showcase_badge"`
-	Models         []string          `json:"models"`
-	BareAliases    []string          `json:"bare_aliases"`
-	ModelNotes     map[string]string `json:"model_notes"`
+	Enabled        bool   `json:"enabled"`
+	ShowcasePublic bool   `json:"showcase_public"`
+	ShowcaseBadge  string `json:"showcase_badge"`
+	// PoolTransparency 号池透明开关：仅对 anthropic 平台分组生效，在广场输出匿名号池额度。
+	PoolTransparency bool              `json:"pool_transparency"`
+	Models           []string          `json:"models"`
+	BareAliases      []string          `json:"bare_aliases"`
+	ModelNotes       map[string]string `json:"model_notes"`
 }
 
 // ModelPlazaCatalogConfig 模型广场目录配置（零迁移系统设置 model_plaza_catalog_config）。

@@ -164,6 +164,21 @@
                   @input="onRowFieldChange(rowIdx, 'showcaseBadge', ($event.target as HTMLInputElement).value)"
                 />
               </div>
+
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
+                    {{ t('admin.settings.features.modelPlaza.catalog.poolTransparency') }}
+                  </label>
+                  <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.settings.features.modelPlaza.catalog.poolTransparencyHint') }}
+                  </p>
+                </div>
+                <Toggle
+                  :model-value="row.poolTransparency"
+                  @update:model-value="onRowFieldChange(rowIdx, 'poolTransparency', $event)"
+                />
+              </div>
             </div>
 
             <!-- Models list -->
@@ -344,6 +359,7 @@ interface GroupRow {
   enabled: boolean
   showcasePublic: boolean
   showcaseBadge: string
+  poolTransparency: boolean
   modelsText: string
   bareAliasesText: string
   notes: NoteRow[]
@@ -388,6 +404,7 @@ function normalizeCatalogConfig(input?: ModelPlazaCatalogConfig | null): ModelPl
         enabled: cfg.enabled !== false,
         showcase_public: Boolean(cfg.showcase_public),
         showcase_badge: String(cfg.showcase_badge ?? '').trim(),
+        pool_transparency: Boolean(cfg.pool_transparency),
         models,
         bare_aliases: bareAliases,
         model_notes: modelNotes
@@ -405,6 +422,7 @@ function catalogToRows(config: ModelPlazaCatalogConfig): GroupRow[] {
     enabled: cfg.enabled,
     showcasePublic: Boolean(cfg.showcase_public),
     showcaseBadge: cfg.showcase_badge ?? '',
+    poolTransparency: Boolean(cfg.pool_transparency),
     modelsText: (cfg.models ?? []).join('\n'),
     bareAliasesText: (cfg.bare_aliases ?? []).join(', '),
     notes: Object.entries(cfg.model_notes ?? {}).map(([model, note]) => ({ model, note }))
@@ -440,6 +458,7 @@ function rowsToCatalog(rows: GroupRow[]): ModelPlazaCatalogConfig {
       enabled: row.enabled,
       showcase_public: row.showcasePublic,
       showcase_badge: row.showcaseBadge.trim(),
+      pool_transparency: row.poolTransparency,
       models: parseListInput(row.modelsText),
       bare_aliases: parseListInput(row.bareAliasesText),
       model_notes: modelNotes
@@ -514,6 +533,7 @@ function addGroupRow() {
       enabled: true,
       showcasePublic: false,
       showcaseBadge: '',
+      poolTransparency: false,
       modelsText: '',
       bareAliasesText: '',
       notes: []
@@ -602,6 +622,7 @@ function parseAndValidateCatalogJson(raw: string): ModelPlazaCatalogConfig | nul
     if (g.enabled !== undefined && typeof g.enabled !== 'boolean') return null
     if (g.showcase_public !== undefined && typeof g.showcase_public !== 'boolean') return null
     if (g.showcase_badge !== undefined && typeof g.showcase_badge !== 'string') return null
+    if (g.pool_transparency !== undefined && typeof g.pool_transparency !== 'boolean') return null
     if (g.models !== undefined && !Array.isArray(g.models)) return null
     if (g.bare_aliases !== undefined && !Array.isArray(g.bare_aliases)) return null
     if (

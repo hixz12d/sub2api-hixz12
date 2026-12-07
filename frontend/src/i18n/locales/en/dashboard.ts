@@ -799,6 +799,33 @@ export default {
       unauthorizedHint: 'You can preview pricing and status here. Contact an administrator to request access.',
       groupFallbackTooltip: 'Fewer than 20 live requests for this model in 24h; showing the group pool availability and probe heartbeat'
     },
+    poolTransparency: {
+      title: 'Live Pool Quota',
+      fiveHour: '5h remaining',
+      weekly: 'Weekly remaining',
+      fiveHourShort: '5h',
+      weeklyShort: 'Week',
+      available: '{available} / {total} accounts available',
+      availableShort: 'Avail. {available}/{total}',
+      nextRecover: 'Next recovery {time}',
+      updatedAt: 'Updated {time}',
+      noSample: 'No samples yet',
+      accountsLabel: 'Per-account quota',
+      accountIndex: '#{index}',
+      resetAt: 'Resets {time}',
+      todayAt: 'Today {time}',
+      tomorrowAt: 'Tomorrow {time}',
+      expand: 'Show per-account quota',
+      collapse: 'Hide per-account quota',
+      note: 'Quota reflects live usage reported by upstream, rounded to 5%; account names and tiers are not disclosed',
+      status: {
+        available: 'Available',
+        cooling: 'Cooling down',
+        coolingUntil: 'Cooling down · back ~{time}',
+        noData: 'No data',
+        unavailable: 'Unavailable'
+      }
+    },
     detail: {
       noModels: 'No models configured for this group',
       noPricing: 'Pricing not configured',

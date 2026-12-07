@@ -165,6 +165,12 @@
           :ordered-group-ids="orderedGroupIds"
         />
 
+        <!-- Live pool quota (only groups with pool transparency enabled) -->
+        <PlazaPoolTransparency
+          v-if="activeGroup.pool_transparency"
+          :data="activeGroup.pool_transparency"
+        />
+
         <!-- Group has no models configured at all -->
         <EmptyState
           v-if="activeGroup.models.length === 0 && !hasCrossGroupFallback"
@@ -219,6 +225,7 @@ import Icon from '@/components/icons/Icon.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PlazaStrengthBar from './PlazaStrengthBar.vue'
 import PlazaGroupPoolBar from './PlazaGroupPoolBar.vue'
+import PlazaPoolTransparency from './PlazaPoolTransparency.vue'
 import PlazaToolbar, {
   type PlazaBillingFilter,
   type PlazaSortBy,

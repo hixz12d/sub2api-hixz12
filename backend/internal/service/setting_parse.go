@@ -1436,12 +1436,13 @@ func NormalizeAndValidateModelPlazaCatalogConfig(cfg ModelPlazaCatalogConfig) (M
 			)
 		}
 		out.Groups[canonicalKey] = ModelPlazaCatalogGroupConfig{
-			Enabled:        grp.Enabled,
-			ShowcasePublic: grp.ShowcasePublic,
-			ShowcaseBadge:  strings.TrimSpace(grp.ShowcaseBadge),
-			Models:         normalizeModelPlazaStringList(grp.Models),
-			BareAliases:    normalizeModelPlazaStringList(grp.BareAliases),
-			ModelNotes:     normalizeModelPlazaModelNotes(grp.ModelNotes),
+			Enabled:          grp.Enabled,
+			ShowcasePublic:   grp.ShowcasePublic,
+			ShowcaseBadge:    strings.TrimSpace(grp.ShowcaseBadge),
+			PoolTransparency: grp.PoolTransparency,
+			Models:           normalizeModelPlazaStringList(grp.Models),
+			BareAliases:      normalizeModelPlazaStringList(grp.BareAliases),
+			ModelNotes:       normalizeModelPlazaModelNotes(grp.ModelNotes),
 		}
 	}
 	return out, nil
@@ -1466,12 +1467,13 @@ func ParseModelPlazaCatalogConfig(raw string) ModelPlazaCatalogConfig {
 		}
 		canonicalKey := strconv.FormatInt(id, 10)
 		out.Groups[canonicalKey] = ModelPlazaCatalogGroupConfig{
-			Enabled:        grp.Enabled,
-			ShowcasePublic: grp.ShowcasePublic,
-			ShowcaseBadge:  strings.TrimSpace(grp.ShowcaseBadge),
-			Models:         normalizeModelPlazaStringList(grp.Models),
-			BareAliases:    normalizeModelPlazaStringList(grp.BareAliases),
-			ModelNotes:     normalizeModelPlazaModelNotes(grp.ModelNotes),
+			Enabled:          grp.Enabled,
+			ShowcasePublic:   grp.ShowcasePublic,
+			ShowcaseBadge:    strings.TrimSpace(grp.ShowcaseBadge),
+			PoolTransparency: grp.PoolTransparency,
+			Models:           normalizeModelPlazaStringList(grp.Models),
+			BareAliases:      normalizeModelPlazaStringList(grp.BareAliases),
+			ModelNotes:       normalizeModelPlazaModelNotes(grp.ModelNotes),
 		}
 	}
 	return out
