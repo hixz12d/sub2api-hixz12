@@ -24,7 +24,7 @@ func (h *OpenAIGatewayHandler) openAISecurityAuditError(c *gin.Context, decision
 	}
 	errType := "api_error"
 	if decision.Kind == securityaudit.DecisionBlock {
-		errType = "permission_error"
+		errType = "invalid_request_error"
 	}
 	c.JSON(securityAuditStatus(decision), gin.H{"error": gin.H{
 		"type": errType, "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision),
@@ -41,7 +41,7 @@ func (h *GatewayHandler) openAISecurityAuditError(c *gin.Context, decision *secu
 	}
 	errType := "api_error"
 	if decision.Kind == securityaudit.DecisionBlock {
-		errType = "permission_error"
+		errType = "invalid_request_error"
 	}
 	c.JSON(securityAuditStatus(decision), gin.H{"error": gin.H{
 		"type": errType, "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision),
@@ -71,7 +71,7 @@ func (h *GatewayHandler) anthropicSecurityAuditError(c *gin.Context, decision *s
 	}
 	errType := "api_error"
 	if decision.Kind == securityaudit.DecisionBlock {
-		errType = "permission_error"
+		errType = "invalid_request_error"
 	}
 	c.JSON(securityAuditStatus(decision), gin.H{"type": "error", "error": gin.H{
 		"type": errType, "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision),
@@ -88,7 +88,7 @@ func (h *OpenAIGatewayHandler) anthropicSecurityAuditError(c *gin.Context, decis
 	}
 	errType := "api_error"
 	if decision.Kind == securityaudit.DecisionBlock {
-		errType = "permission_error"
+		errType = "invalid_request_error"
 	}
 	c.JSON(securityAuditStatus(decision), gin.H{"type": "error", "error": gin.H{
 		"type": errType, "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision),
@@ -105,7 +105,7 @@ func googleSecurityAuditError(c *gin.Context, decision *securityaudit.Decision) 
 	}
 	errType := "api_error"
 	if decision.Kind == securityaudit.DecisionBlock {
-		errType = "permission_error"
+		errType = "invalid_request_error"
 	}
 	service.SetOpsLocalErrorType(c, errType, securityAuditErrorCode(decision))
 	status := securityAuditStatus(decision)
