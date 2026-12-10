@@ -199,23 +199,14 @@ func expectedNotificationProviderKey(registry *payment.Registry, orderPaymentTyp
 func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, tradeNo string, paid float64, pk string) error {
 	previousStatus := o.Status
 	now := time.Now()
-	grace := now.Add(-paymentGraceMinutes * time.Minute)
-	expiredRecoverable := paymentorder.And(
-		paymentorder.StatusEQ(OrderStatusExpired),
-		paymentorder.UpdatedAtGTE(grace),
-	)
-	if isPerPayOrder(o, pk) {
-		// PerPay payments confirmed by an operator may arrive long after the
-		// checkout expired; the authenticated PerPay state decides, not the grace window.
-		expiredRecoverable = paymentorder.StatusEQ(OrderStatusExpired)
-	}
+	// A verified success notification means the money has already moved, so
+	// an expired order is recovered no matter how long ago it expired, the
+	// same as a cancelled one. Gateways such as EasyPay keep the hosted
+	// cashier open after our local expiry, so late payments are normal
+	// (PerPay operator confirmations and BEpusdt callbacks included).
 	update := s.entClient.PaymentOrder.Update().Where(
 		paymentorder.IDEQ(o.ID),
-		paymentorder.Or(
-			paymentorder.StatusEQ(OrderStatusPending),
-			paymentorder.StatusEQ(OrderStatusCancelled),
-			expiredRecoverable,
-		),
+		paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired),
 	).SetStatus(OrderStatusPaid).SetPayAmount(paid).SetPaymentTradeNo(tradeNo).SetPaidAt(now).ClearFailedAt().ClearFailedReason()
 	if pk == payment.TypePerPay {
 		// Credit terms and the PAID transition are one CAS: retries cannot add the offset twice.
@@ -246,12 +237,6 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 	return s.executeFulfillment(ctx, o.ID)
 }
 
-// isPerPayOrder reports whether a verified notification belongs to a PerPay
-// order; confirmPayment has already bound the order's PerPay snapshot to it.
-func isPerPayOrder(o *dbent.PaymentOrder, pk string) bool {
-	return pk == payment.TypePerPay && o != nil && psSnapshotStringValue(o.ProviderSnapshot["perpay_origin"]) != ""
-}
-
 func (s *PaymentService) alreadyProcessed(ctx context.Context, o *dbent.PaymentOrder) error {
 	cur, err := s.entClient.PaymentOrder.Get(ctx, o.ID)
 	if err != nil {
@@ -262,18 +247,6 @@ func (s *PaymentService) alreadyProcessed(ctx context.Context, o *dbent.PaymentO
 		return nil
 	case OrderStatusFailed, OrderStatusPaid, OrderStatusRecharging:
 		return s.executeFulfillment(ctx, o.ID)
-	case OrderStatusExpired:
-		slog.Warn("webhook payment success for expired order beyond grace period",
-			"orderID", o.ID,
-			"status", cur.Status,
-			"updatedAt", cur.UpdatedAt,
-		)
-		s.writeAuditLog(ctx, o.ID, "PAYMENT_AFTER_EXPIRY", "system", map[string]any{
-			"status":    cur.Status,
-			"updatedAt": cur.UpdatedAt,
-			"reason":    "payment arrived after expiry grace period",
-		})
-		return nil
 	default:
 		return nil
 	}

@@ -1222,7 +1222,7 @@ const buildProxyQueryFilters = () => ({
   protocol: filters.protocol || undefined,
   group_id: proxyGroupFilter.value === '' ? undefined : Number(proxyGroupFilter.value),
   status: (filters.status || undefined) as 'active' | 'inactive' | 'expired' | undefined,
-  search: searchQuery.value || undefined,
+  search: searchQuery.value.trim() || undefined,
   sort_by: sortState.sort_by,
   sort_order: sortState.sort_order
 })
@@ -1852,7 +1852,7 @@ const fetchAllProxiesForBatch = async (): Promise<Proxy[]> => {
         protocol: filters.protocol || undefined,
         group_id: proxyGroupFilter.value === '' ? undefined : Number(proxyGroupFilter.value),
         status: filters.status as any,
-        search: searchQuery.value || undefined,
+        search: searchQuery.value.trim() || undefined,
         sort_by: sortState.sort_by,
         sort_order: sortState.sort_order
       }

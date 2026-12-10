@@ -426,14 +426,14 @@ func (s *OpenAIGatewayService) selectSpecificOpenAIOAuthAccount(
 	}
 	result, acquireErr := s.tryAcquireAccountSlot(ctx, fresh.ID, fresh.Concurrency)
 	if acquireErr == nil && result != nil && result.Acquired {
-		selection, err := s.newAcquiredSelectionResult(ctx, fresh, result.ReleaseFunc)
+		selection, err := s.newAcquiredSelectionResult(ctx, req.groupID, fresh, result.ReleaseFunc)
 		if selection != nil {
 			selection.PreserveStickyBinding = preserveSticky
 		}
 		return selection, true, err
 	}
 	cfg := s.schedulingConfig()
-	selection, err := s.newSelectionResult(ctx, fresh, false, nil, &AccountWaitPlan{
+	selection, err := s.newSelectionResult(ctx, req.groupID, fresh, false, nil, &AccountWaitPlan{
 		AccountID:      fresh.ID,
 		MaxConcurrency: fresh.Concurrency,
 		Timeout:        cfg.StickySessionWaitTimeout,

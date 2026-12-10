@@ -279,8 +279,8 @@ const filteredProxies = computed(() => {
     if (groupFilter.value === '0') return !groups.value.some(g => g.proxy_ids.includes(p.id))
     return filteredGroup.value?.proxy_ids.includes(p.id)
   })
-  if (!searchQuery.value) return candidates
-  const query = searchQuery.value.toLowerCase()
+  const query = searchQuery.value.trim().toLowerCase()
+  if (!query) return candidates
   return candidates.filter((proxy) => {
     const name = proxy.name.toLowerCase()
     const host = proxy.host.toLowerCase()

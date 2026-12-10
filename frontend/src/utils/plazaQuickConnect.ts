@@ -105,7 +105,6 @@ function buildCodexSnippet(apiBase: string, modelName: string, apiKey: string): 
   const code = `model_provider = "OpenAI"
 model = "${escapedModel}"
 review_model = "${escapedModel}"
-disable_response_storage = true
 
 [model_providers.OpenAI]
 name = "OpenAI"

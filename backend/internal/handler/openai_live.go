@@ -115,8 +115,14 @@ func (h *OpenAIGatewayHandler) Live(c *gin.Context) {
 	defer userRelease()
 
 	identity := liveCallIdentity(c, apiKey, subject.UserID, subscription)
+	liveCtx := service.WithAccountModerationHook(c.Request.Context(), func(accountID int64) error {
+		if d := checkSelectedAccountModeration(c, accountID); d != nil && !d.AllowNextStage {
+			return &accountModerationBlockedError{decision: d}
+		}
+		return nil
+	})
 	var selectedDecision *securityaudit.Decision
-	created, err := h.gatewayService.CreateLiveCall(c.Request.Context(), request, identity, subject.Concurrency, func(_ context.Context, account *service.Account) error {
+	created, err := h.gatewayService.CreateLiveCall(liveCtx, request, identity, subject.Concurrency, func(_ context.Context, account *service.Account) error {
 		selectedDecision = h.checkSelectedAccountContentModeration(c, reqLog, apiKey, subject, account, service.ContentModerationProtocolOpenAIResponses, model, request.Session)
 		if selectedDecision != nil && !selectedDecision.AllowNextStage {
 			return errors.New("selected account content moderation blocked")
@@ -128,6 +134,11 @@ func (h *OpenAIGatewayHandler) Live(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		var modBlocked *accountModerationBlockedError
+		if errors.As(err, &modBlocked) && modBlocked.decision != nil {
+			h.openAISecurityAuditError(c, modBlocked.decision)
+			return
+		}
 		h.writeLiveCreateError(c, err)
 		return
 	}

@@ -33,7 +33,7 @@ func bridgeLifecycleTurn(t *testing.T, ctx context.Context, cfg *config.Config, 
 	svc := &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
 	account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Concurrency: 1}
 	payload := []byte(`{"type":"response.create","model":"gpt-5","input":"hello"}`)
-	return svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "test-token", payload, len(payload), "gpt-5", "", "", "", "", 1, write)
+	return svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "test-token", payload, len(payload), "gpt-5", "", "", "", "", 1, nil, write)
 }
 
 func TestHTTPBridgeLifecycle_CancelBeforeHeaders(t *testing.T) {

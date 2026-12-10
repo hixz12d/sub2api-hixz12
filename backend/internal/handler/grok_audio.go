@@ -280,6 +280,9 @@ func (h *OpenAIGatewayHandler) GrokVoice(c *gin.Context, endpoint string) {
 			return
 		}
 		account := selection.Account
+		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.openAISecurityAuditError) {
+			return
+		}
 		if len(auditBody) > 0 {
 			if decision := h.checkSelectedAccountContentModeration(c, reqLog, apiKey, subject, account, service.ContentModerationProtocolOpenAIChat, selectionModel, auditBody); decision != nil && !decision.AllowNextStage {
 				if selection.ReleaseFunc != nil {

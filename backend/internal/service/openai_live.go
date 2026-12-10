@@ -189,6 +189,8 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		}
 
 		account := selection.Account
+		// 两套账号挂钩都保留：fork 的可变参数 accountChecks（handler 传入）与
+		// 原版通过 ctx 注入的内容审核挂钩（WithAccountModerationHook）。
 		if len(accountChecks) > 0 && accountChecks[0] != nil {
 			if checkErr := accountChecks[0](ctx, account); checkErr != nil {
 				if selection.ReleaseFunc != nil {
@@ -196,6 +198,12 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 				}
 				return nil, checkErr
 			}
+		}
+		if modErr := checkAccountModerationHook(ctx, account.ID); modErr != nil {
+			if selection.ReleaseFunc != nil {
+				selection.ReleaseFunc()
+			}
+			return nil, modErr
 		}
 		attemptCtx := withoutOpenAIOutboundIdentitySnapshot(baseCtx)
 		attemptCtx = s.snapshotOpenAIOutboundIdentity(attemptCtx, account, identity.UserAgent)

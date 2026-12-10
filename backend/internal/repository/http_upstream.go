@@ -219,8 +219,11 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 		return nil, err
 	}
 
-	// 执行请求
+	// 执行请求（按配置对上游 JSON 请求体做 gzip 压缩）
 	client := s.httpClientForUpstreamRequest(entry.client, req)
+	// gzip 在内层、探针守卫在外层：守卫按原始 JSON 校验请求体哈希，放行后去掉
+	// GetBody，gzip 层随即跳过压缩，探针请求始终以原始字节发出。
+	client = s.httpClientWithGzip(client)
 	client = httpClientWithMonitorGuard(client, req, accountID)
 	client = httpClientWithGrokAccessDeniedFallback(client)
 	outcome := s.newOpenAIHTTP2Outcome(req, entry, profile)
@@ -301,6 +304,7 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 	}
 
 	client := s.httpClientForUpstreamRequest(entry.client, req)
+	client = s.httpClientWithGzip(client)
 	client = httpClientWithMonitorGuard(client, req, accountID)
 	client = httpClientWithGrokAccessDeniedFallback(client)
 	outcome := s.newOpenAIHTTP2Outcome(req, entry, upstreamProfile)

@@ -1238,7 +1238,8 @@ func (h *AccountHandler) Update(c *gin.Context) {
 // shouldScheduleOpenAIResponsesProbe reports whether automatic Responses capability
 // detection is useful for this account. Explicit protocol choices are authoritative,
 // so they must not cause a probe request to an endpoint the operator deliberately
-// excluded.
+// excluded. 国产供应商 / ollama_cloud 等按入站协议路由的账号始终探测（探针内按协议
+// 直接落标，不发网络请求）。
 func shouldScheduleOpenAIResponsesProbe(account *service.Account) bool {
 	if account == nil || account.Type != service.AccountTypeAPIKey {
 		return false
@@ -3014,6 +3015,19 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 	// TypeSafe accounts serve only the native System One model.
 	if account.IsTypeSafe() {
 		response.Success(c, []claude.Model{{ID: typesafe.JevLatestModel, Type: "model", DisplayName: typesafe.JevLatestModel}})
+		return
+	}
+
+	if account.IsOllamaCloud() && len(account.GetModelMapping()) == 0 {
+		allowed := account.GetOllamaCloudOutboundModels()
+		if len(allowed) == 0 {
+			allowed = service.DefaultOllamaCloudModelIDs()
+		}
+		models := make([]claude.Model, 0, len(allowed))
+		for _, id := range allowed {
+			models = append(models, claude.Model{ID: id, Type: "model", DisplayName: id})
+		}
+		response.Success(c, models)
 		return
 	}
 

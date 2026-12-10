@@ -120,8 +120,7 @@ func (s *ContentModerationService) RecordImageSafetyEvent(ctx context.Context, i
 	if !runtimeSnapshot.riskControlEnabled {
 		return
 	}
-	cfg := runtimeSnapshot.config
-	if !cfg.includesScope(in.GroupID, in.AccountID) || !cfg.includesModel(in.Model) {
+	if !runtimeSnapshot.includesScope(in.GroupID, in.AccountID) || !runtimeSnapshot.includesModel(in.Model) {
 		return
 	}
 	var userID *int64
