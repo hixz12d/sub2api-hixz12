@@ -291,12 +291,22 @@ func accountCodexModelSupportsAudioInput(account *Account, modelID string, modal
 	if resolveUpstreamProtocol(account, APIProtocolResponses, modelID, nil) != APIProtocolResponses {
 		return false
 	}
+	base := openai.GPT62ModelID(modelID)
+	// 显式开启“Codex 中转 Fast 计费”的 OpenAI API Key 账号，表示上游是 ChatGPT Codex
+	// 订阅中转：订阅版 6.3 Astra 支持音频输入（见内置订阅描述 codex_gpt63_astra.json）。
+	// 这类账号的快照取自中转自己的 /models 或公开 API 目录，描述的不是订阅版能力，
+	// 所以这里优先于快照。只对 6.3 Astra 生效，6.2 Sol 等其他模型仍按下面的原规则。
+	if base == "gpt-6.3-astra" && account.IsOpenAICodexRelayFastBillingEnabled() {
+		return true
+	}
 	if len(modalities) > 0 {
 		return stringSliceContains(modalities, "audio")
 	}
 	// The bundled Codex subscription manifest declares audio for Sol. The
 	// public API model with the same slug has different input capabilities.
-	return account.IsOpenAIOAuthLike() && openai.GPT62ModelID(modelID) == "gpt-6.2-sol"
+	// 内置订阅描述同样为 6.3 Astra 声明 audio。OAuth 类账号的快照取自 ChatGPT Codex
+	// 官方模型目录，有快照时以快照为准，这里只是无快照时的兜底。
+	return account.IsOpenAIOAuthLike() && (base == "gpt-6.2-sol" || base == "gpt-6.3-astra")
 }
 
 func codexExplicitModelTargetsConflict(accounts []Account, modelID string) bool {
