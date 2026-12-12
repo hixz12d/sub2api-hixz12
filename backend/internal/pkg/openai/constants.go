@@ -21,6 +21,7 @@ type Model struct {
 // DefaultModels OpenAI models list
 var DefaultModels = []Model{
 	{ID: "gpt-5.6-sol", Object: "model", Created: 1780876800, OwnedBy: "openai", Type: "model", DisplayName: "GPT-5.6 Sol"},
+	{ID: "gpt-6.3-astra", Object: "model", Created: 1796947200, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.3 Astra"},
 	{ID: "gpt-6.2-sol", Object: "model", Created: 1794873600, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.2 Sol"},
 	{ID: "gpt-6.2-astra", Object: "model", Created: 1794873600, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.2 Astra"},
 	{ID: "gpt-6.1-terra", Object: "model", Created: 1792972800, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.1 Terra"},
@@ -103,6 +104,13 @@ var CodexGPT62SolMetadata []byte
 //go:embed codex_gpt62_astra.json
 var CodexGPT62AstraMetadata []byte
 
+// CodexGPT63AstraMetadata 是 GPT-6.3 Astra 的官方 Codex 模型描述，原样取自
+// 2026-12-12 rs 线上账号的官方 Codex models 响应（含 instructions_template；
+// service_tiers 只有 Fast，没有 Ultrafast）。
+//
+//go:embed codex_gpt63_astra.json
+var CodexGPT63AstraMetadata []byte
+
 // CodexGPT61SolMetadata / CodexGPT61TerraMetadata are official descriptors from
 // openai/codex with instructions_template synced to rust-v0.172.0.
 //
@@ -178,6 +186,7 @@ func CanonicalizeOpenAIModelAliasSpelling(model string) string {
 
 // CodexBaseInstructionsForModel returns the bundled official Codex base prompt
 // matching the model family (synced from openai/codex rust-v0.172.0):
+//   - gpt-6.3-astra -> 官方 GPT-6.3 Astra 描述自带的 instructions_template
 //   - gpt-6.2-sol / gpt-6.2-astra -> GPT-6.2 instructions_template
 //   - gpt-6.1-sol / gpt-6.1-terra -> GPT-6.1 instructions_template
 //   - gpt-6-sol / gpt-6-luna -> GPT-6 Sol / Luna prompt
@@ -190,6 +199,8 @@ func CanonicalizeOpenAIModelAliasSpelling(model string) string {
 func CodexBaseInstructionsForModel(model string) string {
 	canonical := CanonicalizeOpenAIModelAliasSpelling(model)
 	switch {
+	case GPT62ModelID(canonical) == "gpt-6.3-astra":
+		return codexInstructionsTemplate(CodexGPT63AstraMetadata)
 	case GPT62ModelID(canonical) == "gpt-6.2-sol":
 		return codexInstructionsTemplate(CodexGPT62SolMetadata)
 	case GPT62ModelID(canonical) == "gpt-6.2-astra":
@@ -253,9 +264,11 @@ func IsGPT6SolOrLunaModelSpelling(model string) bool {
 
 // GPT62ModelID returns the published model ID for local effort and compact
 // spellings. Keep disabled effort suffixes identifiable for request validation.
+// GPT-6.3 Astra 沿用 6.2 的推理强度与请求规则（拒绝 none/minimal，接受 low～max
+// 及 -openai-compact 后缀），因此一并在这里识别；Ultrafast 相关判断须另行排除 6.3。
 func GPT62ModelID(model string) string {
 	canonical := CanonicalizeOpenAIModelAliasSpelling(model)
-	for _, base := range []string{"gpt-6.2-sol", "gpt-6.2-astra"} {
+	for _, base := range []string{"gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"} {
 		if canonical == base {
 			return base
 		}

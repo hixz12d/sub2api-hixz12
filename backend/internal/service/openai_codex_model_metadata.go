@@ -128,9 +128,10 @@ func accountCodexToolCapabilities(account *Account, modelID string) map[string]j
 	}
 	// Preserve declared tiers (including their provider-specific fields). An older
 	// OAuth snapshot can list only Fast even for a newly entitled subscription.
+	// GPT62ModelID 也识别 GPT-6.3 Astra，但 6.3 不支持 Ultrafast：官方 API Key 账号不给它补 Ultrafast 档位。
 	base := openai.GPT62ModelID(modelID)
 	planIncludesUltra := gpt62PlanIncludesUltrafast(account, base)
-	apiUltra := account.IsOpenAIApiKey() && isOfficialOpenAIModelsBaseURL(baseURL) && (base != "" || isOpenAIGPT6AstraModel(modelID))
+	apiUltra := account.IsOpenAIApiKey() && isOfficialOpenAIModelsBaseURL(baseURL) && ((base != "" && base != "gpt-6.3-astra") || isOpenAIGPT6AstraModel(modelID))
 	tiers := capabilities["service_tiers"]
 	if (apiUltra && len(tiers) == 0) || (planIncludesUltra && !gjson.GetBytes(tiers, `#(id=="ultrafast")`).Exists()) {
 		if len(tiers) == 0 {

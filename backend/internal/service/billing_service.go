@@ -354,7 +354,7 @@ func NewBillingService(cfg *config.Config, pricingService *PricingService) *Bill
 // initFallbackPricing 初始化硬编码回退价格（当动态价格不可用时使用）
 // 价格单位：USD per token（与LiteLLM格式一致）
 func (s *BillingService) initFallbackPricing() {
-	// GPT-6.1 / GPT-6 Sol、Luna、GPT-6.2 的兜底价见下方官方价（与模型目录卡价一致）。
+	// GPT-6.1 / GPT-6 Sol、Luna、GPT-6.2、GPT-6.3 Astra 的兜底价见下方官方价（与模型目录卡价一致）。
 	s.fallbackPrices["claude-opus-5-5"] = catalogFallbackBillingPricing(claudeOpus55FallbackPricing)
 	// Claude 4.5 Opus
 	s.fallbackPrices["claude-opus-4.5"] = &ModelPricing{
@@ -660,6 +660,23 @@ func (s *BillingService) initFallbackPricing() {
 	}
 	// GPT-6 Sol/Luna official rates, 2026-09-22.
 	s.fallbackPrices["gpt-6.2-astra"] = &ModelPricing{
+		InputPricePerToken:                 8e-6,
+		InputPricePerTokenPriority:         16e-6,
+		OutputPricePerToken:                40e-6,
+		OutputPricePerTokenPriority:        80e-6,
+		CacheCreationPricePerToken:         10e-6,
+		CacheCreationPricePerTokenPriority: 20e-6,
+		CacheReadPricePerToken:             0.4e-6,
+		CacheReadPricePerTokenPriority:     0.8e-6,
+		CacheCreationPriceExplicit:         true,
+		LongContextInputThreshold:          272_000,
+		LongContextInputMultiplier:         2,
+		LongContextOutputMultiplier:        1.5,
+	}
+	// GPT-6.3 Astra 官方价（2026-12-12 核验）：输入 $8 / 缓存读 $0.40 / 缓存写 $10 /
+	// 输出 $40 每百万 token，Fast 为 2 倍；272K 以上长上下文输入 ×2、输出 ×1.5。
+	// 不支持 Ultrafast，因此不设 Ultrafast 价。
+	s.fallbackPrices["gpt-6.3-astra"] = &ModelPricing{
 		InputPricePerToken:                 8e-6,
 		InputPricePerTokenPriority:         16e-6,
 		OutputPricePerToken:                40e-6,
@@ -1564,7 +1581,7 @@ func (s *BillingService) getFallbackPricing(model string) *ModelPricing {
 	// OpenAI（GPT-5 / Codex 族）：仅匹配已知型号，避免未知 OpenAI 型号误计价。
 	if normalized := normalizeKnownOpenAICodexModel(modelLower); normalized != "" {
 		switch normalized {
-		case "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna":
+		case "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna":
 			return s.fallbackPrices[normalized]
 		case "gpt-6-astra":
 			return s.fallbackPrices["gpt-6-astra"]
@@ -2448,7 +2465,7 @@ func (s *BillingService) applyModelSpecificPricingPolicyEx(model string, pricing
 // 档的模型（如 gpt-5.5-pro、gpt-5.4-mini/nano）返回 0。
 func openAIModelFastPricingRatio(normalized string) float64 {
 	switch normalized {
-	case "gpt-5.4", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna":
+	case "gpt-5.4", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna":
 		return 2.0
 	case "gpt-5.5":
 		return 2.5
@@ -2931,11 +2948,13 @@ func getDefaultGrokImagineVideoPrice(model string, resolution string) (float64, 
 
 // openAIUltrafastMultiplier uses the request instant, including for delayed
 // settlement. March 1, 2027 00:00 Pacific is 08:00 UTC (before DST).
+// 优惠期 3 倍只给 GPT-6.2 Sol / Astra；GPT62ModelID 也识别 6.3 Astra，但 6.3 不支持 Ultrafast，须排除。
 func openAIUltrafastMultiplier(model string, at time.Time) float64 {
 	if at.IsZero() {
 		at = timezone.Now()
 	}
-	if openai.GPT62ModelID(model) != "" && at.Before(time.Date(2027, time.March, 1, 8, 0, 0, 0, time.UTC)) {
+	base := openai.GPT62ModelID(model)
+	if (base == "gpt-6.2-sol" || base == "gpt-6.2-astra") && at.Before(time.Date(2027, time.March, 1, 8, 0, 0, 0, time.UTC)) {
 		return 3
 	}
 	return 6

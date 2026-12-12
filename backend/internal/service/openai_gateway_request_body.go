@@ -2643,6 +2643,7 @@ func openAIFastPolicySettingsFromContext(ctx context.Context) *OpenAIFastPolicyS
 // service tier for the model. It is the single
 // source for both the group-forced tier gate and the Ultrafast billing
 // multiplier, so a model can never be forced onto Ultrafast yet billed below it.
+// GPT-6.3 Astra 官方不支持 Ultrafast，故意不列入。
 func openAIModelSupportsUltrafast(model string) bool {
 	normalized := normalizeKnownOpenAICodexModel(model)
 	return isOpenAIGPT6AstraModel(normalized) || normalized == "gpt-6.1-sol" || normalized == "gpt-6.2-sol" || normalized == "gpt-6.2-astra"

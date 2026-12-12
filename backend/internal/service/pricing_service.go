@@ -1728,6 +1728,8 @@ func (s *PricingService) matchOpenAIModel(model string) *LiteLLMModelPricing {
 		if base == "gpt-6.2-sol" {
 			return openAIGPT61SolFallbackPricing // Same published token rates.
 		}
+		// gpt-6.2-astra 与 gpt-6.3-astra 官方价相同（2026-12-12 核验），且该兜底价不含
+		// Ultrafast 字段，6.3 Astra 直接复用。
 		return openAIGPT62AstraFallbackPricing
 	}
 	if openai.IsGPT61SolModelSpelling(model) {

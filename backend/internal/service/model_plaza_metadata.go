@@ -53,6 +53,12 @@ var plazaBuiltinModelCatalog = map[string]plazaModelCatalogEntry{
 		DescriptionEN: "OpenAI's top-tier flagship for deep reasoning, complex software engineering, and multi-step planning",
 		Capabilities:  []string{"reasoning", "tools", "vision", "prompt_caching", "long_context", "structured_outputs", "code"},
 	},
+	"gpt-6.3-astra": {
+		DisplayName: "GPT-6.3 Astra", Vendor: "openai", ContextWindow: 1_050_000, MaxOutputTokens: 128_000,
+		DescriptionZH: "OpenAI 当前最强、最懂意图的旗舰推理模型，适合高难度代码与长上下文复杂任务",
+		DescriptionEN: "OpenAI's most capable and intuitive flagship reasoning model for demanding coding and long-context work",
+		Capabilities:  []string{"reasoning", "tools", "vision", "prompt_caching", "long_context", "structured_outputs", "code"},
+	},
 	"gpt-6.2-astra": {
 		DisplayName: "GPT-6.2 Astra", Vendor: "openai", ContextWindow: 1_050_000, MaxOutputTokens: 128_000,
 		DescriptionZH: "OpenAI 旗舰推理升级版，兼顾顶尖代码能力与大上下文稳定性",
@@ -581,6 +587,7 @@ var plazaBuiltinModelCatalog = map[string]plazaModelCatalogEntry{
 
 // plazaBuiltinPrefixRules 按前缀降序匹配的家族回落规则（处理 -high/-low/-thinking/-preview/-max 等变体）。
 var plazaBuiltinPrefixRules = []plazaModelPrefixEntry{
+	{Prefix: "gpt-6.3-astra", Entry: plazaBuiltinModelCatalog["gpt-6.3-astra"]},
 	{Prefix: "gpt-6.2-astra", Entry: plazaBuiltinModelCatalog["gpt-6.2-astra"]},
 	{Prefix: "gpt-6.2-sol", Entry: plazaBuiltinModelCatalog["gpt-6.2-sol"]},
 	{Prefix: "gpt-6.1-sol", Entry: plazaBuiltinModelCatalog["gpt-6.1-sol"]},

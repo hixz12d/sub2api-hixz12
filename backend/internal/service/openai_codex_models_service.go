@@ -574,11 +574,13 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 		// The October 12, 2026 Codex/Work default increased to 500k after
 		// the bundled official snapshot. Explicit upstream metadata still wins.
 		descriptor.ContextWindow = 500_000
-		// The two 6.2 descriptors now occupy the first two slots.
+		// 6.3 Astra（priority 0）与两个 6.2 描述（1、2）占据前三位。
 		descriptor.Priority = 3
 	}
 	var metadata json.RawMessage
 	switch openai.GPT62ModelID(modelID) {
+	case "gpt-6.3-astra":
+		metadata = openai.CodexGPT63AstraMetadata
 	case "gpt-6.2-sol":
 		metadata = openai.CodexGPT62SolMetadata
 	case "gpt-6.2-astra":
@@ -590,6 +592,11 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 		}
 		descriptor.Slug = modelID
 		descriptor.officialMetadata = metadata
+	}
+	if openai.GPT62ModelID(modelID) == "gpt-6.3-astra" {
+		// 官方描述里 6.3 Astra 的 priority 与 6.2 Astra 同为 2；Codex 按 priority
+		// 升序排列，这里改成 0 让它排第一，6.2 及更早模型的 priority 不动。
+		descriptor.Priority = 0
 	}
 	if openai.IsGPT61TerraModelSpelling(modelID) {
 		// The Codex descriptor differs from the API model page: Codex offers
@@ -2209,6 +2216,7 @@ func CodexModelsManifestETag(body []byte) string {
 }
 
 var apiKeyCodexModelsWithoutResponsesLite = map[string]struct{}{
+	"gpt-6.3-astra": {},
 	"gpt-6.2-sol":   {},
 	"gpt-6.2-astra": {},
 	"gpt-6.1-terra": {},
