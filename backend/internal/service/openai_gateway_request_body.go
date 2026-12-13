@@ -2660,6 +2660,10 @@ func openAIModelSupportsUltrafast(model string) bool {
 //
 // So a group with only ForceOpenAIUltrafast leaves unsupported models to the
 // client, and a group with both flags falls back to Fast for them.
+//
+// A forced tier that the upstream recently shed with a capacity overload for
+// this account and model is skipped until its cooldown ends (see
+// openai_forced_tier_overload.go); the client's own value is then kept.
 func openAIGroupForcedServiceTier(ctx context.Context, account *Account, model string) string {
 	if ctx == nil || account == nil || account.Platform != PlatformOpenAI {
 		return ""
@@ -2668,24 +2672,31 @@ func openAIGroupForcedServiceTier(ctx context.Context, account *Account, model s
 	if !IsGroupContextValid(group) || !groupSupportsOpenAIFast(group.Platform) {
 		return ""
 	}
-	if group.ForceOpenAIUltrafast && openAIModelSupportsUltrafast(model) {
-		// Resolve the published Pro entitlement first, then account-specific grants.
-		if base := openai.GPT62ModelID(model); base != "" && account.IsOpenAIOAuthLike() {
-			if gpt62PlanIncludesUltrafast(account, base) {
-				return OpenAIFastTierUltrafast
-			}
-			metadata, ok := account.GetUpstreamModelMetadata(base)
-			if ok && gjson.GetBytes(metadata.CodexToolCapabilities["service_tiers"], `#(id=="ultrafast")`).Exists() {
-				return OpenAIFastTierUltrafast
-			}
-		} else {
-			return OpenAIFastTierUltrafast
-		}
+	if group.ForceOpenAIUltrafast && openAIModelSupportsUltrafast(model) && openAIAccountCanForceUltrafast(account, model) &&
+		!openAIForcedTierSuppressed(account.ID, model, OpenAIFastTierUltrafast) {
+		recordOpenAIForcedTier(ctx, account.ID, model, OpenAIFastTierUltrafast)
+		return OpenAIFastTierUltrafast
 	}
-	if group.ForceOpenAIFast {
+	if group.ForceOpenAIFast && !openAIForcedTierSuppressed(account.ID, model, OpenAIFastTierPriority) {
+		recordOpenAIForcedTier(ctx, account.ID, model, OpenAIFastTierPriority)
 		return OpenAIFastTierPriority
 	}
 	return ""
+}
+
+// openAIAccountCanForceUltrafast resolves the published Pro entitlement first,
+// then account-specific grants, for GPT-6.2-family models on OAuth accounts.
+// Other accounts and models need no entitlement check.
+func openAIAccountCanForceUltrafast(account *Account, model string) bool {
+	base := openai.GPT62ModelID(model)
+	if base == "" || !account.IsOpenAIOAuthLike() {
+		return true
+	}
+	if gpt62PlanIncludesUltrafast(account, base) {
+		return true
+	}
+	metadata, ok := account.GetUpstreamModelMetadata(base)
+	return ok && gjson.GetBytes(metadata.CodexToolCapabilities["service_tiers"], `#(id=="ultrafast")`).Exists()
 }
 
 // applyOpenAIFastPolicyToBody applies the OpenAI fast policy to a raw request

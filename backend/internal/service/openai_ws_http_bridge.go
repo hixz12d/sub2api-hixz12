@@ -947,6 +947,10 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 				}
 			}
 			requestScopedCapacity := isOpenAIUpstreamCapacityShedEvent(upstreamMessage)
+			if requestScopedCapacity {
+				// 分组强制的 Fast 档被降载时先让位，客户端下一轮按普通档发出。
+				s.noteOpenAIForcedTierCapacityShedFromBody(ctx, account, body, resp.Header, upstreamMessage)
+			}
 			if account.Platform == PlatformGrok && eventType == "error" {
 				// SSE error events do not carry an HTTP status. The local status
 				// mapper therefore defaults unknown xAI codes (for example

@@ -33,6 +33,10 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	promptCacheKey string,
 	defaultMappedModel string,
 ) (out *OpenAIForwardResult, retErr error) {
+	// 最先注册、最后执行：看到其余 defer 改写后的最终错误。
+	forcedTierCtx := withOpenAIForcedTierTrace(ctx)
+	ctx = forcedTierCtx
+	defer func() { s.noteOpenAIForcedTierCapacityShed(forcedTierCtx, account, retErr) }()
 	defer func() {
 		if retErr == nil {
 			s.pauseOpenAIAccountOnModelRoute(ctx, account, out)
