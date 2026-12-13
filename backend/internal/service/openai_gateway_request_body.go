@@ -3332,7 +3332,7 @@ func normalizeOpenAIReasoningEffortForModel(raw, model string) string {
 // supportsOpenAIReasoningEffortMax reports model families whose upstream scale
 // has a distinct max level. Other models keep the legacy max -> xhigh behavior.
 func supportsOpenAIReasoningEffortMax(model string) bool {
-	if isOpenAIGPT56Model(model) || isOpenAIGPT6AstraModel(model) || isOpenAIGPT6SolLunaModel(model) {
+	if isOpenAIGPT56Model(model) || isOpenAIGPT6AstraModel(model) || isOpenAIGPT6SolLunaModel(model) || openai.GPT62ModelID(model) != "" {
 		return true
 	}
 
