@@ -18,9 +18,8 @@ const (
 	DefaultPassCacheMaxEntries = 50000
 )
 
-// promptPassCache remembers scan texts that were finally allowed so repeated
-// identical requests skip the guard endpoints. Only DecisionAllow is cached;
-// flags, blocks and errors always go back to the endpoints.
+// The allow and upstream-refusal caches use separate instances and key spaces.
+// A hit never extends the original deadline.
 type promptPassCache struct {
 	mu         sync.Mutex
 	ttl        time.Duration
@@ -61,25 +60,28 @@ func passCacheKey(cfg ActiveConfig, endpoints []ActiveEndpoint, scanText string)
 	return hex.EncodeToString(hasher.Sum(nil))
 }
 
-// Hit reports whether key holds an unexpired allow verdict. Expired entries
-// are removed on access.
+// Hit reports whether key holds an unexpired verdict.
 func (c *promptPassCache) Hit(key string, now time.Time) bool {
+	return c.remaining(key, now) > 0
+}
+
+func (c *promptPassCache) remaining(key string, now time.Time) time.Duration {
 	if c == nil || key == "" {
-		return false
+		return 0
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	element, ok := c.entries[key]
 	if !ok {
-		return false
+		return 0
 	}
 	entry := element.Value.(*passCacheEntry)
 	if !now.Before(entry.expiresAt) {
 		c.order.Remove(element)
 		delete(c.entries, key)
-		return false
+		return 0
 	}
-	return true
+	return entry.expiresAt.Sub(now)
 }
 
 // Delete drops key, e.g. when the upstream refused a request the cached
@@ -96,17 +98,27 @@ func (c *promptPassCache) Delete(key string) {
 	}
 }
 
-// Store records an allow verdict for key, evicting the oldest entries when the
+// Store records a verdict for key, evicting the oldest entries when the
 // cache is full.
 func (c *promptPassCache) Store(key string, now time.Time) {
+	if c != nil {
+		c.storeUntil(key, now.Add(c.ttl))
+	}
+}
+
+func (c *promptPassCache) storeUntil(key string, expiresAt time.Time) {
 	if c == nil || key == "" {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	expiresAt := now.Add(c.ttl)
 	if element, ok := c.entries[key]; ok {
-		element.Value.(*passCacheEntry).expiresAt = expiresAt
+		entry := element.Value.(*passCacheEntry)
+		// Concurrent refusals must not shorten an explicit policy cooldown.
+		if entry.expiresAt.After(expiresAt) {
+			return
+		}
+		entry.expiresAt = expiresAt
 		c.order.MoveToBack(element)
 		return
 	}

@@ -20,8 +20,7 @@ type GuardEvaluator struct {
 	nodes        map[string]chan struct{}
 
 	passCache *promptPassCache
-	// refusedCache holds keys (same as passCache) whose allowed request the
-	// upstream then refused; a hit blocks the retry before any guard call.
+	// A refusal applies only to an exact retry by the same caller and model.
 	refusedCache *promptPassCache
 }
 
@@ -153,9 +152,8 @@ func (g *GuardEvaluator) Evaluate(ctx context.Context, cfg ActiveConfig, snapsho
 	if (g.passCache != nil || g.refusedCache != nil) && strings.TrimSpace(snapshot.ScanText) != "" {
 		passKey = passCacheKey(cfg, endpoints, snapshot.ScanText)
 	}
-	if passKey != "" && g.refusedCache.Hit(passKey, g.clock.Now()) {
-		g.passCache.Delete(passKey)
-		return g.blockRefusalRepeat(ctx, cfg, snapshot, baseFields, start), nil
+	if remaining := g.refusedCache.remaining(snapshot.refusalCacheKey(passKey), g.clock.Now()); remaining > 0 {
+		return g.blockRefusalRepeat(ctx, cfg, snapshot, baseFields, start, remaining), nil
 	}
 	if passKey != "" && g.passCache.Hit(passKey, g.clock.Now()) {
 		latency := g.clock.Now().Sub(start)

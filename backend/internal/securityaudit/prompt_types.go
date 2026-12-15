@@ -115,10 +115,14 @@ type PromptSnapshot struct {
 	Stage              string `json:"stage"`
 
 	ScanText string `json:"-"`
+
+	// Only a blocking snapshot can identify an exact retry. Never persist it.
+	refusalFingerprint string
 }
 
 func (s PromptSnapshot) Redacted() PromptSnapshot {
 	s.ScanText = ""
+	s.refusalFingerprint = ""
 	return s
 }
 
@@ -151,6 +155,8 @@ type PromptDecision struct {
 	AllowVia string `json:"allow_via,omitempty"`
 	// ConfigVersion is the active config version the verdict was made under.
 	ConfigVersion int64 `json:"config_version,omitempty"`
+	// Set only when the upstream already refused this exact request.
+	refusalRetryAfter time.Duration
 }
 
 type LegacyDecision struct {

@@ -2,9 +2,14 @@ package securityaudit
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
 // Upstream refusal handling: a request the guard let through (judged safe,
@@ -12,8 +17,10 @@ import (
 // is archived as a review event, dropped from the pass cache and remembered in
 // a per-process refused cache so identical retries are blocked locally.
 const (
-	// RefusedCacheTTL is how long an upstream refusal blocks identical retries.
-	RefusedCacheTTL = 30 * time.Minute
+	// A model stop is not a policy verdict. Suppress immediate retry bursts
+	// only. An explicit HTTP 400 usage-policy refusal keeps the longer window.
+	RefusedCacheTTL       = time.Minute
+	policyRefusalCacheTTL = 30 * time.Minute
 	// RefusedCacheMaxEntries bounds the in-process refused cache.
 	RefusedCacheMaxEntries = 10000
 
@@ -82,8 +89,8 @@ func (c *Coordinator) HandleUpstreamRefusal(refusal UpstreamRefusal) {
 }
 
 // HandleUpstreamRefusal archives the refused request and, when the config is
-// unchanged since the audit, moves its cache key from the pass cache to the
-// refused cache. The archive is written in the background; failures are only
+// unchanged since the audit, drops the text verdict and remembers the exact
+// request. The archive is written in the background; failures are only
 // logged because the response has already been sent.
 func (s *PromptService) HandleUpstreamRefusal(refusal UpstreamRefusal) {
 	if s == nil || s.config == nil || s.evaluator == nil || refusal.AllowVia == "" || refusal.RefusalKind == "" {
@@ -114,7 +121,7 @@ func (s *PromptService) HandleUpstreamRefusal(refusal UpstreamRefusal) {
 		// The cache key would no longer match the audited verdict: archive only.
 		status = "recorded_config_changed"
 	} else {
-		s.evaluator.rememberUpstreamRefusal(cfg, snapshot)
+		s.evaluator.rememberUpstreamRefusal(cfg, snapshot, refusal.RefusalKind)
 	}
 	LogWarn(EventUpstreamRefusal, mergeLogFields(fields, map[string]any{"status": status}))
 	if s.repo == nil {
@@ -164,9 +171,34 @@ func (s *PromptService) HandleUpstreamRefusal(refusal UpstreamRefusal) {
 	}()
 }
 
-// rememberUpstreamRefusal drops the pass-cache verdict for the refused scan
-// text and blocks identical retries for RefusedCacheTTL.
-func (g *GuardEvaluator) rememberUpstreamRefusal(cfg ActiveConfig, snapshot PromptSnapshot) {
+// The judge sees only selected text. Claude also sees the history, files,
+// images and tool results. Match the body at audit time byte for byte, scoped
+// to its caller and route, without retaining the body or request ID.
+func refusalRequestFingerprint(req Request) string {
+	if req.UserID <= 0 || strings.TrimSpace(req.Model) == "" || len(req.Body) == 0 {
+		return ""
+	}
+	var groupID int64
+	if req.GroupID != nil {
+		groupID = *req.GroupID
+	}
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%d:%d:%d:%q:%q:%q:%q:", req.UserID, req.APIKeyID, groupID,
+		req.Provider, req.Protocol, req.Endpoint, req.Model)
+	_, _ = h.Write(req.Body)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Include the guard configuration and scan text from the pass key. Without
+// an exact fingerprint, the text alone must never produce a refusal hit.
+func (s PromptSnapshot) refusalCacheKey(passKey string) string {
+	if passKey == "" || s.refusalFingerprint == "" {
+		return ""
+	}
+	return passKey + ":" + s.refusalFingerprint
+}
+
+func (g *GuardEvaluator) rememberUpstreamRefusal(cfg ActiveConfig, snapshot PromptSnapshot, kind string) {
 	if g == nil || strings.TrimSpace(snapshot.ScanText) == "" {
 		return
 	}
@@ -174,15 +206,21 @@ func (g *GuardEvaluator) rememberUpstreamRefusal(cfg ActiveConfig, snapshot Prom
 	if len(endpoints) == 0 {
 		return
 	}
-	key := passCacheKey(cfg, endpoints, snapshot.ScanText)
-	g.passCache.Delete(key)
-	g.refusedCache.Store(key, g.clock.Now())
+	passKey := passCacheKey(cfg, endpoints, snapshot.ScanText)
+	g.passCache.Delete(passKey)
+	key := snapshot.refusalCacheKey(passKey)
+	now := g.clock.Now()
+	if kind == service.UpstreamRefusalKindUsagePolicy400 {
+		g.refusedCache.storeUntil(key, now.Add(policyRefusalCacheTTL))
+		return
+	}
+	g.refusedCache.Store(key, now)
 }
 
 // blockRefusalRepeat answers a refused-cache hit like a guard block, without
 // calling any guard endpoint. The event keeps only the prompt hash; the first
 // refusal archive holds the text.
-func (g *GuardEvaluator) blockRefusalRepeat(ctx context.Context, cfg ActiveConfig, snapshot PromptSnapshot, baseFields map[string]any, start time.Time) *PromptDecision {
+func (g *GuardEvaluator) blockRefusalRepeat(ctx context.Context, cfg ActiveConfig, snapshot PromptSnapshot, baseFields map[string]any, start time.Time, remaining time.Duration) *PromptDecision {
 	latency := g.clock.Now().Sub(start)
 	result := &NormalizedResult{
 		Decision: EventCritical, RiskLevel: RiskCritical, Action: ActionBlock, Safety: "Unsafe",
@@ -214,7 +252,7 @@ func (g *GuardEvaluator) blockRefusalRepeat(ctx context.Context, cfg ActiveConfi
 		"latency_ms": latency.Milliseconds(), "status": "blocked", "error_code": ErrorCodeBlocked,
 		"upstream_dispatched": false, "billing_preconsumed": false, "scanner_backend": ScannerBackendRefusalCache,
 	}))
-	return &PromptDecision{Kind: DecisionBlock, Result: result, ErrorCode: ErrorCodeBlocked, AllowNextStage: false}
+	return &PromptDecision{Kind: DecisionBlock, Result: result, ErrorCode: ErrorCodeBlocked, AllowNextStage: false, refusalRetryAfter: remaining}
 }
 
 // buildRefusalFullPrompt renders the archive text:

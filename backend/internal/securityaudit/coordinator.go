@@ -3,8 +3,10 @@ package securityaudit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync"
+	"time"
 )
 
 type LegacyEngine interface {
@@ -115,8 +117,13 @@ func prioritize(legacy *LegacyDecision, prompt *PromptDecision) Decision {
 	case DecisionBlock:
 		// 400 而不是 403：Claude Code 远程会话（CLAUDE_CODE_REMOTE）会把 401/403 当临时故障重试 10 次，
 		// 400 不重试，用户立刻看到拦截提示，也不会重复送审。
+		message := "提示词安全审计拒绝了该请求，请调整输入后重试"
+		if prompt.refusalRetryAfter > 0 {
+			seconds := (prompt.refusalRetryAfter + time.Second - 1) / time.Second
+			message = fmt.Sprintf("上游模型已拒答相同请求，暂时限制重复提交，还需等待 %d 秒", seconds)
+		}
 		return Decision{Kind: DecisionBlock, HTTPStatus: http.StatusBadRequest, ErrorCode: ErrorCodeBlocked,
-			ClientMessage: "提示词安全审计拒绝了该请求，请调整输入后重试", Legacy: legacy, Prompt: prompt}
+			ClientMessage: message, Legacy: legacy, Prompt: prompt}
 	case DecisionInvalid:
 		return Decision{Kind: DecisionInvalid, HTTPStatus: http.StatusServiceUnavailable, ErrorCode: ErrorCodeInvalidResponse,
 			ClientMessage: "提示词安全审计暂时不可用，请稍后重试", Legacy: legacy, Prompt: prompt}

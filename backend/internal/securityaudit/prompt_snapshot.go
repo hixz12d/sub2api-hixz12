@@ -37,7 +37,11 @@ func ExtractPromptSnapshot(req Request) (PromptSnapshot, error) {
 // when configured. Asynchronous auditing always uses ExtractPromptSnapshot so
 // the complete client-controlled transcript is retained for review.
 func ExtractBlockingPromptSnapshot(req Request, latestTurnOnly bool) (PromptSnapshot, error) {
-	return extractPromptSnapshot(req, latestTurnOnly)
+	snapshot, err := extractPromptSnapshot(req, latestTurnOnly)
+	if err == nil {
+		snapshot.refusalFingerprint = refusalRequestFingerprint(req)
+	}
+	return snapshot, err
 }
 
 func extractPromptSnapshot(req Request, latestTurnOnly bool) (PromptSnapshot, error) {
