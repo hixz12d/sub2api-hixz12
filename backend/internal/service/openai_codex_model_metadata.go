@@ -102,7 +102,7 @@ func accountCodexToolCapabilities(account *Account, modelID string) map[string]j
 	parsed, err := url.Parse(baseURL)
 	official := err == nil && (strings.EqualFold(parsed.Hostname(), "api.openai.com") ||
 		(account.IsOpenAIOAuth() && strings.EqualFold(parsed.Hostname(), "chatgpt.com")))
-	if account.IsOpenAI() && (openai.GPT62ModelID(modelID) != "" || isOpenAIGPT6AstraModel(modelID) || openai.IsGPT61SolModelSpelling(modelID) || openai.IsGPT61TerraModelSpelling(modelID)) && official {
+	if account.IsOpenAI() && (openai.GPT63ModelID(modelID) != "" || openai.GPT62ModelID(modelID) != "" || isOpenAIGPT6AstraModel(modelID) || openai.IsGPT61SolModelSpelling(modelID) || openai.IsGPT61TerraModelSpelling(modelID)) && official {
 		defaults := map[string]json.RawMessage{
 			"supports_search_tool":  json.RawMessage("true"),
 			"apply_patch_tool_type": json.RawMessage(`"freeform"`),
@@ -120,18 +120,19 @@ func accountCodexToolCapabilities(account *Account, modelID string) map[string]j
 		target := modelID
 		if isOpenAIGPT6AstraModel(target) {
 			target = "gpt-6-astra"
+		} else if base := openai.GPT63ModelID(target); base != "" {
+			target = base
 		}
 		_, disabled := apiKeyCodexModelsWithoutResponsesLite[target]
-		if disabled && bytes.Equal(capabilities["use_responses_lite"], []byte("true")) {
+		if disabled {
 			capabilities["use_responses_lite"] = json.RawMessage("false")
 		}
 	}
 	// Preserve declared tiers (including their provider-specific fields). An older
 	// OAuth snapshot can list only Fast even for a newly entitled subscription.
-	// GPT62ModelID 也识别 GPT-6.3 Astra，但 6.3 不支持 Ultrafast：官方 API Key 账号不给它补 Ultrafast 档位。
 	base := openai.GPT62ModelID(modelID)
 	planIncludesUltra := gpt62PlanIncludesUltrafast(account, base)
-	apiUltra := account.IsOpenAIApiKey() && isOfficialOpenAIModelsBaseURL(baseURL) && ((base != "" && base != "gpt-6.3-astra") || isOpenAIGPT6AstraModel(modelID))
+	apiUltra := account.IsOpenAIApiKey() && isOfficialOpenAIModelsBaseURL(baseURL) && (base != "" || isOpenAIGPT6AstraModel(modelID))
 	tiers := capabilities["service_tiers"]
 	if (apiUltra && len(tiers) == 0) || (planIncludesUltra && !gjson.GetBytes(tiers, `#(id=="ultrafast")`).Exists()) {
 		if len(tiers) == 0 {
@@ -291,22 +292,31 @@ func accountCodexModelSupportsAudioInput(account *Account, modelID string, modal
 	if resolveUpstreamProtocol(account, APIProtocolResponses, modelID, nil) != APIProtocolResponses {
 		return false
 	}
-	base := openai.GPT62ModelID(modelID)
+	astra63 := openai.GPT63ModelID(modelID) == "gpt-6.3-astra"
 	// 显式开启“Codex 中转 Fast 计费”的 OpenAI API Key 账号，表示上游是 ChatGPT Codex
 	// 订阅中转：订阅版 6.3 Astra 支持音频输入（见内置订阅描述 codex_gpt63_astra.json）。
 	// 这类账号的快照取自中转自己的 /models 或公开 API 目录，描述的不是订阅版能力，
 	// 所以这里优先于快照。只对 6.3 Astra 生效，6.2 Sol 等其他模型仍按下面的原规则。
-	if base == "gpt-6.3-astra" && account.IsOpenAICodexRelayFastBillingEnabled() {
+	if astra63 && account.IsOpenAICodexRelayFastBillingEnabled() {
 		return true
 	}
 	if len(modalities) > 0 {
 		return stringSliceContains(modalities, "audio")
 	}
-	// The bundled Codex subscription manifest declares audio for Sol. The
-	// public API model with the same slug has different input capabilities.
-	// 内置订阅描述同样为 6.3 Astra 声明 audio。OAuth 类账号的快照取自 ChatGPT Codex
-	// 官方模型目录，有快照时以快照为准，这里只是无快照时的兜底。
-	return account.IsOpenAIOAuthLike() && (base == "gpt-6.2-sol" || base == "gpt-6.3-astra")
+	// Bundled Codex subscription manifests declare audio for GPT-6.2 Sol
+	// (subscription-only) and GPT-6.3 Astra. Official OpenAI Responses API also
+	// supports native audio input for GPT-6.3 Astra.
+	if astra63 {
+		if account.IsOpenAIOAuthLike() {
+			return true
+		}
+		baseURL := strings.TrimSpace(account.GetCredential("base_url"))
+		if baseURL == "" {
+			baseURL = account.GetOpenAIBaseURL()
+		}
+		return account.IsOpenAIApiKey() && isOfficialOpenAIModelsBaseURL(baseURL)
+	}
+	return account.IsOpenAIOAuthLike() && openai.GPT62ModelID(modelID) == "gpt-6.2-sol"
 }
 
 func codexExplicitModelTargetsConflict(accounts []Account, modelID string) bool {
@@ -544,6 +554,8 @@ func configuredCodexReasoningLevelDescription(level string) string {
 		return "Maximum reasoning depth for complex tasks"
 	case "ultra":
 		return "Maximum reasoning with automatic task delegation"
+	case "persistent":
+		return "Keep working on long-running tasks"
 	default:
 		return "Reasoning effort supported by the upstream model"
 	}

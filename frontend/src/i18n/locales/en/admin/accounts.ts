@@ -723,7 +723,12 @@ export default {
         longContextBillingDesc:
           'Disabled by default. Enable only when this account\'s upstream charges OpenAI API long-context rates above the model threshold.',
         codexRelayFastBilling: 'Codex relay Fast billing',
-        codexRelayFastBillingDesc: 'Off by default. Use only for a Codex relay confirmed to forward Fast (such as codex-proxy-rs). Outbound fast/priority requests keep Fast pricing even if the response echoes default; ordinary requests are unchanged. This does not enable or guarantee acceleration. Turn it off if the relay disables Fast.',
+        codexRelayFastBillingDesc: 'Keep Fast pricing for outbound fast or priority requests when the relay returns default. This setting leaves standard and Ultrafast requests unchanged. Enable only for a relay confirmed to deliver Fast.',
+        ignoreDefaultServiceTierDowngrade: 'Bill outbound Fast and Ultrafast',
+        ignoreDefaultServiceTierDowngradeDesc:
+          'Off by default. For custom relays that return default, keep the actual outbound Fast or Ultrafast tier where supported. Explicit flex downgrades still apply. Enabling both switches never doubles the charge. This option does not enable audio.',
+        ignoreDefaultServiceTierDowngradeCustomBaseUrlHint:
+          'Enable only if the relay delivers accelerated service but always reports default. Confirm again after changing the URL.',
         responsesWebsocketsV2: 'Responses WebSocket v2',
         responsesWebsocketsV2Desc:
           'Disabled by default. Enable to allow responses_websockets_v2 capability (still gated by global and account-type switches).',
@@ -1241,9 +1246,12 @@ export default {
       autoResetCredit: {
 	    title: 'Automatically use reset credits',
 	    hint: 'Uses the earliest-expiring available credit only when actual usage reaches a threshold. Off by default; the account remains paused if no credit is available or reset fails.',
+	    condition5h: 'Trigger on 5h',
+	    condition7d: 'Trigger on 7d',
+	    conditionRequired: 'Select at least one automatic reset condition.',
 	    threshold5h: '5h auto-reset threshold (%)',
 	    threshold7d: '7d auto-reset threshold (%)',
-	    thresholdHint: 'Each window is evaluated independently. Enter 0.1–100; both default to 100.',
+	    thresholdHint: 'Selected windows are evaluated independently. Enter 0.1–100; both default to 100.',
 	    thresholdInvalid: 'Automatic reset-credit thresholds must be between 0.1% and 100%.'
 	  },
       // Quota control (Anthropic OAuth/SetupToken only)

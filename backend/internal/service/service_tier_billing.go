@@ -63,17 +63,16 @@ func serviceTierCostRank(tier string) (rank int, known bool) {
 // ResolveOpenAIServiceTierBilling applies the response-tier contract for the
 // selected credential. Public OpenAI API responses declare the actual tier and
 // may lower billing. The private ChatGPT Codex endpoint does not: it commonly
-// reports default for effective Fast turns, so OAuth-like credentials retain
-// the final outbound tier while still exposing the observed value.
+// reports default for effective Fast/Ultrafast turns. The legacy relay switch
+// applies to Fast alone. Both switches use the final tier sent upstream.
 func ResolveOpenAIServiceTierBilling(account *Account, requested, observed string) ServiceTierBillingResolution {
-	// API Key 中转只能显式选择 Fast 兼容，不扩大到 ultrafast 或其他响应降档。
 	requestedTier := normalizeBillingServiceTier(requested)
-	codexRelayFast := account.IsOpenAICodexRelayFastBillingEnabled() && (requestedTier == "priority" || requestedTier == "fast")
-	if account != nil && (account.IsOpenAIOAuthLike() || codexRelayFast) && codexOAuthResponseTierIsNonAuthoritative(observed) {
+	legacyFast := (requestedTier == "priority" || requestedTier == "fast") && account.IsOpenAICodexRelayFastBillingEnabled()
+	if codexOAuthResponseTierIsNonAuthoritative(observed) && (legacyFast || account.IgnoresOpenAIDefaultServiceTierDowngrade()) {
 		return ServiceTierBillingResolution{
-			Requested: normalizeBillingServiceTier(requested),
+			Requested: requestedTier,
 			Observed:  normalizeBillingServiceTier(observed),
-			Billing:   normalizeBillingServiceTier(requested),
+			Billing:   requestedTier,
 		}
 	}
 	return ResolveBillingServiceTier(requested, observed)
@@ -94,7 +93,15 @@ func ApplyOpenAIServiceTierBillingResolution(account *Account, result *OpenAIFor
 	if result == nil {
 		return ServiceTierBillingResolution{}
 	}
-	resolution := ResolveOpenAIServiceTierBilling(account, optionalStringValue(result.ServiceTier), result.UpstreamResponseServiceTier)
+	requested := optionalStringValue(result.ServiceTier)
+	// A custom relay can echo default for an unsupported client-supplied
+	// Ultrafast tier. Do not turn that into a surcharge (e.g. GPT-6.3 Astra).
+	if normalizeBillingServiceTier(requested) == OpenAIFastTierUltrafast && account.IsOpenAIIgnoreDefaultServiceTierDowngradeEnabled() {
+		if model := upstreamSentModel(result.Model, result.UpstreamModel); model != "" && !openAIModelSupportsUltrafast(model) {
+			account = nil
+		}
+	}
+	resolution := ResolveOpenAIServiceTierBilling(account, requested, result.UpstreamResponseServiceTier)
 	if resolution.Downgraded {
 		billing := resolution.Billing
 		result.ServiceTier = &billing

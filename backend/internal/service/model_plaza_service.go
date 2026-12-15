@@ -8,8 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 )
 
 // PlazaOfficialPricing 模型广场展示用的官方参考价（USD per token），与计费同源：
@@ -504,14 +502,6 @@ func lookupCatalogModelNote(modelName string, exact map[string]string, lowerMap 
 type plazaOpenAIAccountsMemoEntry struct {
 	ok       bool
 	accounts []Account
-}
-
-func isOpenAISubscriptionLongContextExemptModel(model string) bool {
-	m := strings.TrimSpace(model)
-	if m == "" {
-		return false
-	}
-	return openai.GPT62ModelID(m) != "" || openai.IsGPT61SolModelSpelling(m) || openai.IsGPT61TerraModelSpelling(m)
 }
 
 func (s *ModelPlazaService) resolveOpenAILongContextGate(

@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 type openAICompactFallbackSignal struct {
@@ -262,10 +264,46 @@ func (s *OpenAIGatewayService) prepareOpenAICompactFallbackRetry(
 		return currentBody, "", false
 	}
 	retryBody := ReplaceModelInBody(currentBody, fallbackModel)
+	retryBody, err := normalizeGPT63ResponsesRequest(retryBody, fallbackModel)
+	if err != nil {
+		return currentBody, "", false
+	}
 	if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(retryBody, "model").String()), currentModel) {
 		return currentBody, "", false
 	}
+	// A failed response may already have reported a model and service tier.
+	// Only the new attempt can describe the model and tier ultimately served.
+	beginUpstreamResponseModelObservation(c)
 	return retryBody, fallbackModel, true
+}
+
+// 切到 GPT-6.3 时，上一模型写入的强制 Ultrafast 和过载记录都不再适用。
+// 从客户端原档位重新决策，只检查新模型的 Persistent 上限，不重复映射推理强度。
+func (s *OpenAIGatewayService) applyGPT63CompactFallbackPolicy(ctx context.Context, c *gin.Context, account *Account, model, clientTier string, body []byte) ([]byte, error) {
+	updated, _, err := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, model, body)
+	if err != nil {
+		if IsReasoningEffortPolicyDenied(err) {
+			writeOpenAIReasoningEffortPolicyDeniedResponse(c, err)
+		}
+		return body, err
+	}
+	if gjson.GetBytes(updated, "service_tier").String() != clientTier {
+		if clientTier == "" {
+			updated, err = sjson.DeleteBytes(updated, "service_tier")
+		} else {
+			updated, err = sjson.SetBytes(updated, "service_tier", clientTier)
+		}
+		if err != nil {
+			return body, err
+		}
+	}
+	recordOpenAIForcedTier(ctx, account.ID, model, "")
+	updated, err = s.applyOpenAIFastPolicyToBody(ctx, account, model, updated)
+	var blocked *OpenAIFastBlockedError
+	if errors.As(err, &blocked) {
+		writeOpenAIFastPolicyBlockedResponse(c, blocked)
+	}
+	return updated, err
 }
 
 func (s *OpenAIGatewayService) applyOpenAIPassthroughCompactFallbackFromSignal(

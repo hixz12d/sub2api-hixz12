@@ -856,7 +856,12 @@ export default {
         longContextBilling: 'API 长上下文计费',
         longContextBillingDesc: '默认关闭。仅当该账号的上游会按模型阈值收取 OpenAI API 长上下文费率时开启。',
         codexRelayFastBilling: 'Codex 中转 Fast 计费',
-        codexRelayFastBillingDesc: '默认关闭，仅用于已确认透传 Fast 的 Codex 中转（如 codex-proxy-rs）。开启后，发出的 fast/priority 请求即使回显 default，仍按 Fast 价格计费；普通请求不加价。此开关不启用或保证加速；中转禁用 Fast 时请同步关闭。',
+        codexRelayFastBillingDesc: '只保留最终发出的 fast / priority 价格。即使中转回显 default，仍按 Fast 结算。普通请求和 Ultrafast 不受此开关影响。仅在确认中转支持 Fast 后开启。',
+        ignoreDefaultServiceTierDowngrade: '按出站 Fast / Ultrafast 计费',
+        ignoreDefaultServiceTierDowngradeDesc:
+          '默认关闭。仅对自定义中转地址生效。上游回显 default 时，按实际发出且模型支持的 Fast 或 Ultrafast 结算。明确降至 flex 时仍按 flex。与 Fast 开关同时启用不会重复收费，也不会启用音频。',
+        ignoreDefaultServiceTierDowngradeCustomBaseUrlHint:
+          '仅在确认中转确实提供加速却固定回显 default 时开启。改动地址后需重新确认。',
         responsesWebsocketsV2: 'Responses WebSocket v2',
         responsesWebsocketsV2Desc:
           '默认关闭。开启后可启用 responses_websockets_v2 协议能力（受网关全局开关与账号类型开关约束）。',
@@ -1358,9 +1363,12 @@ export default {
       autoResetCredit: {
 	    title: '自动使用重置卡',
 	    hint: '仅在实际用量达到阈值时使用最早到期的可用卡；默认关闭。无卡或失败时账号保持暂停。',
+	    condition5h: '5h 触发',
+	    condition7d: '7d 触发',
+	    conditionRequired: '请至少选择一个自动用卡触发条件。',
 	    threshold5h: '5h 自动用卡阈值(%)',
 	    threshold7d: '7d 自动用卡阈值(%)',
-	    thresholdHint: '两个窗口独立判断，任一达到自身阈值即触发。可填写 0.1–100，默认均为 100。',
+	    thresholdHint: '勾选的窗口独立判断，任一达到自身阈值即触发。可填写 0.1–100，默认均为 100。',
 	    thresholdInvalid: '自动使用重置卡阈值必须在 0.1% 到 100% 之间。'
 	  },
       // Quota control (Anthropic OAuth/SetupToken only)
