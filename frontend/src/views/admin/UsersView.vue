@@ -677,12 +677,22 @@
     <Teleport to="body">
       <div
         v-if="activeMenuId !== null && menuPosition"
-        class="action-menu-content fixed z-[9999] w-48 overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-black/5 dark:bg-dark-800 dark:ring-white/10"
+        class="action-menu-content fixed z-[9999] max-h-[calc(100dvh-16px)] w-48 overflow-y-auto rounded-xl bg-white shadow-lg ring-1 ring-black/5 dark:bg-dark-800 dark:ring-white/10"
         :style="{ top: menuPosition.top + 'px', left: menuPosition.left + 'px' }"
       >
         <div class="py-1">
           <template v-for="user in users" :key="user.id">
             <template v-if="user.id === activeMenuId">
+              <button
+                v-if="user.role === 'user' && messages.admin && messages.api"
+                type="button"
+                @click="sendMessage(user)"
+                class="flex w-full items-center gap-2 px-4 py-2 text-sm text-ink hover:bg-surface-tile"
+              >
+                <Icon name="mail" size="sm" class="text-ink-2" :stroke-width="2" />
+                {{ t('userMessages.sendMessage') }}
+              </button>
+
               <!-- View API Keys -->
               <button
                 @click="handleViewApiKeys(user); closeActionMenu()"
@@ -805,6 +815,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
+import { useUserMessagesStore } from '@/stores/userMessages'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { formatDateTime } from '@/utils/format'
@@ -843,6 +854,7 @@ import UserInviterModal from '@/components/admin/user/UserInviterModal.vue'
 import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
 
 const appStore = useAppStore()
+const messages = useUserMessagesStore()
 
 // Generate dynamic attribute columns from enabled definitions
 const attributeColumns = computed<Column[]>(() =>
@@ -1440,10 +1452,10 @@ const openActionMenu = (user: AdminUser, e: MouseEvent) => {
 
     const rect = target.getBoundingClientRect()
     const menuWidth = 200
-    const menuHeight = 280
     const padding = 8
     const viewportWidth = window.innerWidth
     const viewportHeight = window.innerHeight
+    const menuHeight = Math.min(user.role === 'user' ? 360 : 290, viewportHeight - padding * 2)
 
     let left, top
 
@@ -1484,6 +1496,11 @@ const openActionMenu = (user: AdminUser, e: MouseEvent) => {
 const closeActionMenu = () => {
   activeMenuId.value = null
   menuPosition.value = null
+}
+
+function sendMessage(user: AdminUser) {
+  closeActionMenu()
+  messages.open({ id: user.id, email: user.email, username: user.username || '' })
 }
 
 // Close menu when clicking outside

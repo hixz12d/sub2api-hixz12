@@ -13,6 +13,7 @@ import wallet from './wallet'
 import appShell from './appShell'
 import authPages from './authPages'
 import resetCards from './resetCards'
+import userMessages from './userMessages'
 
 export default {
   adminAccessKeys,
@@ -30,4 +31,5 @@ export default {
   ...appShell,
   ...authPages,
   ...resetCards,
+  userMessages,
 }

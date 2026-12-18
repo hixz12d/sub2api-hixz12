@@ -147,9 +147,13 @@ var auditActionOverrides = map[string]string{
 	"POST /api/v1/admin/prompt-audit/events/delete-by-filter": "admin.prompt_audit.events.filter_delete",
 }
 
-// auditBodyOmittedRoutes 请求体几乎整体由凭证构成的路由（如整块粘贴 auth JSON 的导入接口）。
-// 这类 body 的凭证内嵌在普通字符串值里，键级脱敏无法覆盖，整体不入库。
+// auditBodyOmittedRoutes 只记录操作，省略含凭证或私人通信的请求体。
 var auditBodyOmittedRoutes = map[string]struct{}{
+	"POST /api/v1/admin/user-messages":                                               {},
+	"POST /api/v1/admin/user-messages/:id/reply":                                     {},
+	"POST /api/v1/admin/user-messages/:id/read":                                      {},
+	"POST /api/v1/user-messages/:id/reply":                                           {},
+	"POST /api/v1/user-messages/:id/read":                                            {},
 	"POST /api/v1/admin/accounts/:id/sync-oauth-credentials":                         {},
 	"POST /api/v1/admin/accounts/:id/credential-sync-operations/:operation_id/retry": {},
 	"POST /api/v1/admin/accounts/:id/credential-sync-access-token":                   {},

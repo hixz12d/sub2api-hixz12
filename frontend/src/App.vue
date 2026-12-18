@@ -6,6 +6,7 @@ import NavigationProgress from '@/components/common/NavigationProgress.vue'
 import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
 import { resolveRouteDocumentTitle } from '@/router/title'
 import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
+import MessageHost from '@/components/userMessages/MessageHost.vue'
 import ResetCardPopup from '@/components/user/resetCard/ResetCardPopup.vue'
 import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore } from '@/stores'
 import { useResetCardsStore } from '@/stores/resetCards'
@@ -188,6 +189,8 @@ onMounted(async () => {
   <RouterView />
   <Toast />
   <AnnouncementPopup />
-  <ResetCardPopup />
+  <MessageHost v-slot="{ busy }">
+    <ResetCardPopup :paused="busy" />
+  </MessageHost>
   <AdminComplianceDialog />
 </template>

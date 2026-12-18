@@ -12,6 +12,8 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   const lastFetchTime = ref(0)
   const popupQueue = ref<UserAnnouncement[]>([])
   const currentPopup = ref<UserAnnouncement | null>(null)
+  const hasPopup = computed(() => !!currentPopup.value || popupQueue.value.length > 0)
+  let popupsPaused = false
 
   // Session-scoped dedup set — not reactive, used as plain lookup only
   let shownPopupIds = new Set<number>()
@@ -67,12 +69,18 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   }
 
   function showNextPopup() {
+    if (popupsPaused || currentPopup.value) return
     if (popupQueue.value.length === 0) {
       currentPopup.value = null
       return
     }
     currentPopup.value = popupQueue.value.shift()!
     shownPopupIds.add(currentPopup.value.id)
+  }
+
+  function pausePopups(paused: boolean) {
+    popupsPaused = paused
+    if (!paused && !currentPopup.value && popupQueue.value.length) showNextPopup()
   }
 
   async function dismissPopup() {
@@ -138,6 +146,8 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     announcements,
     loading,
     currentPopup,
+    hasPopup,
+    pausePopups,
     // Getters
     unreadCount,
     // Actions

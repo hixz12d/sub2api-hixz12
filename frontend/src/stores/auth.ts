@@ -16,6 +16,7 @@ import type {
 
 const AUTH_TOKEN_KEY = 'auth_token'
 const AUTH_USER_KEY = 'auth_user'
+const LOGIN_ID_KEY = 'auth_login_id'
 const REFRESH_TOKEN_KEY = 'refresh_token'
 const TOKEN_EXPIRES_AT_KEY = 'token_expires_at' // 存储过期时间戳而非有效期
 const PENDING_AUTH_SESSION_KEY = 'pending_auth_session'
@@ -79,6 +80,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const user = ref<User | null>(null)
   const token = ref<string | null>(null)
+  // A non-secret identifier for one login, shared across tabs and stable through token rotation.
+  const loginId = ref<string | null>(null)
   const refreshTokenValue = ref<string | null>(null)
   const tokenExpiresAt = ref<number | null>(null) // 过期时间戳（毫秒）
   const runMode = ref<'standard' | 'simple'>('standard')
@@ -101,6 +104,28 @@ export const useAuthStore = defineStore('auth', () => {
 
   // ==================== Actions ====================
 
+  function startLogin(): void {
+    const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    localStorage.setItem(LOGIN_ID_KEY, id)
+    loginId.value = id
+  }
+
+  // A storage event can still be queued when an old request completes or a tab becomes visible.
+  function isCurrentLogin(): boolean {
+    if (
+      !user.value || !token.value || !loginId.value ||
+      loginId.value !== localStorage.getItem(LOGIN_ID_KEY) || !localStorage.getItem(AUTH_TOKEN_KEY)
+    ) {
+      return false
+    }
+    try {
+      const stored = JSON.parse(localStorage.getItem(AUTH_USER_KEY) ?? 'null') as User | null
+      return stored?.id === user.value.id && stored?.role === user.value.role
+    } catch {
+      return false
+    }
+  }
+
   /**
    * Initialize auth state from localStorage
    * Call this on app startup to restore session
@@ -117,6 +142,8 @@ export const useAuthStore = defineStore('auth', () => {
       try {
         token.value = savedToken
         user.value = JSON.parse(savedUser)
+        loginId.value = localStorage.getItem(LOGIN_ID_KEY)
+        if (!loginId.value) startLogin()
         refreshTokenValue.value = savedRefreshToken
         tokenExpiresAt.value = savedExpiresAt ? parseInt(savedExpiresAt, 10) : null
 
@@ -212,8 +239,10 @@ export const useAuthStore = defineStore('auth', () => {
       return
     }
 
+    const login = loginId.value
     try {
       const response = await authAPI.refreshToken()
+      if (login !== loginId.value || login !== localStorage.getItem(LOGIN_ID_KEY)) return
 
       // Update state
       token.value = response.access_token
@@ -298,6 +327,7 @@ export const useAuthStore = defineStore('auth', () => {
    */
   function setAuthFromResponse(response: AuthResponse): void {
     // Store token and user
+    loginId.value = null
     token.value = response.access_token
 
     // Store refresh token if present
@@ -316,6 +346,7 @@ export const useAuthStore = defineStore('auth', () => {
     // Persist to localStorage
     localStorage.setItem(AUTH_TOKEN_KEY, response.access_token)
     localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
+    startLogin()
     clearPendingAuthSession()
 
     // Start auto-refresh interval for user data
@@ -364,6 +395,9 @@ export const useAuthStore = defineStore('auth', () => {
 
     token.value = newToken
     localStorage.setItem(AUTH_TOKEN_KEY, newToken)
+    localStorage.removeItem(AUTH_USER_KEY)
+    startLogin()
+    const login = loginId.value
 
     // Read refresh token and expires_at from localStorage if set by OAuth callback
     const savedRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY)
@@ -389,7 +423,9 @@ export const useAuthStore = defineStore('auth', () => {
       clearPendingAuthSession()
       return userData
     } catch (error) {
-      clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
+      if (login === loginId.value && login === localStorage.getItem(LOGIN_ID_KEY)) {
+        clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
+      }
       throw error
     }
   }
@@ -414,6 +450,7 @@ export const useAuthStore = defineStore('auth', () => {
    * Clears all authentication state and persisted data
    */
   async function logout(): Promise<void> {
+    loginId.value = null
     try {
       // Call API logout (revokes refresh token on server)
       await authAPI.logout()
@@ -437,21 +474,25 @@ export const useAuthStore = defineStore('auth', () => {
       throw new Error('Not authenticated')
     }
 
+    const login = localStorage.getItem(LOGIN_ID_KEY)
     try {
       const response = await authAPI.getCurrentUser()
+      // A late /auth/me must not restore a signed-out account or overwrite a newer one.
+      if (!loginId.value || login !== localStorage.getItem(LOGIN_ID_KEY) || !localStorage.getItem(AUTH_TOKEN_KEY)) {
+        throw new Error('Authentication session changed')
+      }
       if (response.data.run_mode) {
         runMode.value = response.data.run_mode
       }
       const { run_mode: _run_mode, ...userData } = response.data
-      user.value = userData
-
-      // Update localStorage
       localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
+      user.value = userData
+      loginId.value = login
 
       return userData
     } catch (error) {
       // If refresh fails with 401, clear auth state
-      if ((error as { status?: number }).status === 401) {
+      if ((error as { status?: number }).status === 401 && login === localStorage.getItem(LOGIN_ID_KEY)) {
         clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
       }
       throw error
@@ -469,11 +510,13 @@ export const useAuthStore = defineStore('auth', () => {
     stopTokenRefresh()
 
     token.value = null
+    loginId.value = null
     refreshTokenValue.value = null
     tokenExpiresAt.value = null
     user.value = null
     localStorage.removeItem(AUTH_TOKEN_KEY)
     localStorage.removeItem(AUTH_USER_KEY)
+    localStorage.removeItem(LOGIN_ID_KEY)
     localStorage.removeItem(REFRESH_TOKEN_KEY)
     localStorage.removeItem(TOKEN_EXPIRES_AT_KEY)
 
@@ -492,6 +535,7 @@ export const useAuthStore = defineStore('auth', () => {
     // State
     user,
     token,
+    loginId: readonly(loginId),
     runMode: readonly(runMode),
     pendingAuthSession: readonly(pendingAuthSession),
 
@@ -509,6 +553,7 @@ export const useAuthStore = defineStore('auth', () => {
     setToken,
     logout,
     checkAuth,
+    isCurrentLogin,
     refreshUser,
     setPendingAuthSession,
     clearPendingAuthSession

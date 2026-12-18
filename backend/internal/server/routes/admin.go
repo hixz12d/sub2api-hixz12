@@ -51,6 +51,16 @@ func RegisterAdminRoutes(
 		// 公告管理
 		registerAnnouncementRoutes(admin, h)
 
+		messages := admin.Group("/user-messages")
+		{
+			messages.GET("", h.UserMessage.AdminList)
+			messages.GET("/unread", h.UserMessage.AdminUnread)
+			messages.GET("/:id", h.UserMessage.AdminDetail)
+			messages.POST("", h.UserMessage.AdminCreate)
+			messages.POST("/:id/reply", h.UserMessage.AdminReply)
+			messages.POST("/:id/read", h.UserMessage.AdminRead)
+		}
+
 		// OpenAI OAuth
 		registerOpenAIOAuthRoutes(admin, h)
 

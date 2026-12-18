@@ -82,6 +82,7 @@ const props = withDefaults(
   defineProps<{
     /** 手动模式：要确认使用的卡 id；null 为关闭。不传则为自动到账弹窗 */
     cardId?: number | null
+    paused?: boolean
   }>(),
   { cardId: undefined }
 )
@@ -251,7 +252,7 @@ function errorMessage(reason: string | undefined, err: unknown): string {
 // ---------- 自动模式：新到账的卡 ----------
 // 只在控制台页面（需登录的路由）弹；公告弹窗还在时先等它关掉；一次只弹一个窗口
 const autoCandidates = computed<ResetCard[] | null>(() => {
-  if (manual.value || !store.enabled || !authStore.isAuthenticated) return null
+  if (props.paused || manual.value || !store.enabled || !authStore.isAuthenticated) return null
   if (route.meta.requiresAuth !== true) return null
   if (announcementStore.currentPopup) return null
   const ids = store.popupCardIds

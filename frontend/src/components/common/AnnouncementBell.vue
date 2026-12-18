@@ -4,13 +4,18 @@
     <button
       @click="openModal"
       class="relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-all hover:bg-gray-100 hover:scale-105 dark:text-gray-400 dark:hover:bg-dark-800"
-      :class="{ 'text-blue-600 dark:text-blue-400': unreadCount > 0 }"
-      :aria-label="t('announcements.title')"
+      :class="{ 'text-blue-600 dark:text-blue-400': totalUnread > 0 }"
+      :aria-label="bellLabel"
+      :title="bellLabel"
     >
       <Icon name="bell" size="md" />
       <!-- 未读红点 -->
       <span
-        v-if="unreadCount > 0"
+        v-if="messages.unread.count"
+        class="absolute -right-1 -top-1 min-w-4 bg-bad px-1 text-center text-[11px] font-semibold leading-4 text-white"
+      >{{ messages.unread.count > 99 ? '99+' : messages.unread.count }}</span>
+      <span
+        v-else-if="unreadCount > 0"
         class="absolute right-1 top-1 flex h-2 w-2"
       >
         <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75"></span>
@@ -23,6 +28,9 @@
       <Transition name="modal-fade">
         <div
           v-if="isModalOpen"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('userMessages.bell')"
           class="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-gradient-to-br from-black/70 via-black/60 to-black/70 p-4 pt-[8vh] backdrop-blur-md"
           @click="closeModal"
         >
@@ -71,6 +79,19 @@
 
             <!-- Body -->
             <div class="max-h-[65vh] overflow-y-auto">
+              <button
+                v-if="messages.api"
+                type="button"
+                class="flex w-full items-center gap-3 border-b border-rule px-6 py-4 text-left text-sm font-semibold text-ink hover:bg-surface-tile"
+                @click="openMessages"
+              >
+                <Icon name="mail" size="md" />
+                <span class="flex-1">{{ t(messages.admin ? 'userMessages.replies' : 'userMessages.inbox') }}</span>
+                <span v-if="messages.unread.count" class="text-money-text">
+                  {{ t('userMessages.unreadCount', { count: messages.unread.count }) }}
+                </span>
+                <Icon name="chevronRight" size="sm" class="text-ink-2" />
+              </button>
               <!-- Loading -->
               <div v-if="loading" class="flex items-center justify-center py-16">
                 <div class="relative">
@@ -319,6 +340,7 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { useAppStore } from '@/stores/app'
 import { useAnnouncementStore } from '@/stores/announcements'
+import { useUserMessagesStore } from '@/stores/userMessages'
 import { formatRelativeTime, formatRelativeWithDateTime } from '@/utils/format'
 import type { UserAnnouncement } from '@/types'
 import Icon from '@/components/icons/Icon.vue'
@@ -337,6 +359,11 @@ marked.setOptions({
 // Use store state (storeToRefs for reactivity)
 const { announcements, loading } = storeToRefs(announcementStore)
 const unreadCount = computed(() => announcementStore.unreadCount)
+const messages = useUserMessagesStore()
+const totalUnread = computed(() => unreadCount.value + messages.unread.count)
+const bellLabel = computed(() => totalUnread.value
+  ? t('userMessages.bell') + ' · ' + t('userMessages.unreadCount', { count: totalUnread.value })
+  : t('userMessages.bell'))
 
 // Local modal state
 const isModalOpen = ref(false)
@@ -352,6 +379,13 @@ function renderMarkdown(content: string): string {
 
 function openModal() {
   isModalOpen.value = true
+  void messages.refresh()
+}
+
+function openMessages() {
+  closeDetail()
+  closeModal()
+  messages.open()
 }
 
 function closeModal() {
