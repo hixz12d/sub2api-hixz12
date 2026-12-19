@@ -1438,15 +1438,27 @@ const showColumnDropdown = ref(false)
 const pendingCcsRow = ref<ApiKey | null>(null)
 const selectingCodexTransport = computed(() => pendingCcsRow.value?.group?.platform === 'openai')
 // Codex 默认推荐 WebSocket：排在第一位并高亮，与此前一键导入固定 supports_websockets = true 的效果一致。
-const ccsClientOptions = computed(() => selectingCodexTransport.value
-  ? [
+const ccsClientOptions = computed(() => {
+  if (selectingCodexTransport.value) {
+    return [
       { clientType: 'codex-websocket', icon: 'terminal', label: 'codexWebSocket', recommended: true },
       { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp', recommended: false }
     ] as const
-  : [
+  }
+  if (pendingCcsRow.value?.group?.platform === 'composite') {
+    // Composite Responses WebSocket only reaches OpenAI/Grok targets, so Codex
+    // is imported over HTTP (same as the composite Codex config in UseKeyModal).
+    return [
       { clientType: 'claude', icon: 'terminal', label: 'claudeCode', recommended: false },
+      { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp', recommended: false },
       { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli', recommended: false }
-    ] as const)
+    ] as const
+  }
+  return [
+    { clientType: 'claude', icon: 'terminal', label: 'claudeCode', recommended: false },
+    { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli', recommended: false }
+  ] as const
+})
 const selectedKey = ref<ApiKey | null>(null)
 const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
@@ -2064,7 +2076,7 @@ const resetRateLimitUsage = async () => {
 const importToCcswitch = (row: ApiKey) => {
   const platform = row.group?.platform || 'anthropic'
 
-  if (platform === 'antigravity' || platform === 'openai') {
+  if (platform === 'antigravity' || platform === 'openai' || platform === 'composite') {
     pendingCcsRow.value = row
     return
   }

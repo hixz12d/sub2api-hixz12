@@ -1390,6 +1390,15 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponseWithReasoning(
 		c.Writer.Flush()
 		return nil
 	}
+	writeInterruptionError := func(readErr error) {
+		if !clientOutputStarted || clientDisconnected || c.Request.Context().Err() != nil {
+			return
+		}
+		if readErr != nil {
+			s.recordOpenAIMessagesStreamUpstreamError(c, account, requestID, "stream_read_error", "OpenAI messages stream read error")
+		}
+		writeAnthropicError(c, http.StatusBadGateway, "api_error", "Upstream stream interrupted")
+	}
 	finishScanErr := func(scanErr error) (*OpenAIForwardResult, error) {
 		if phaseGuard != nil && phaseGuard.timeoutFailure() != nil {
 			return resultWithUsage(), openAIOutputPhaseFailure(c, phaseGuard.timeoutFailure(), resp.Header)
@@ -1406,6 +1415,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponseWithReasoning(
 		if errors.Is(scanErr, context.Canceled) || errors.Is(scanErr, context.DeadlineExceeded) {
 			if c.Request == nil || c.Request.Context().Err() == nil {
 				releaseHeld()
+				writeInterruptionError(scanErr)
 			}
 			return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", scanErr)
 		}
@@ -1421,6 +1431,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponseWithReasoning(
 			return resultWithUsage(), fmt.Errorf("stream usage incomplete after disconnect: %w", scanErr)
 		}
 		releaseHeld()
+		writeInterruptionError(scanErr)
 		s.recordOpenAIHTTP2StreamFailure(ctx, resp, scanErr)
 		return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", scanErr)
 	}
@@ -1674,7 +1685,6 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponseWithReasoning(
 		return resultWithUsage(), nil
 	}
 
-	// handleScanErr logs scanner errors if meaningful.
 	missingTerminalErr := func() (*OpenAIForwardResult, error) {
 		if !clientOutputStarted && c.Request.Context().Err() != nil {
 			clientDisconnected = true
@@ -1691,6 +1701,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponseWithReasoning(
 		}
 		s.recordOpenAIHTTP2StreamFailure(ctx, resp, streamErr)
 		s.recordOpenAIMessagesStreamUpstreamError(c, account, requestID, "stream_missing_terminal", message)
+		writeInterruptionError(nil)
 		return result, fmt.Errorf("stream usage incomplete: missing terminal event")
 	}
 	processFrame := func(frame openAICompatSSEFrame) bool {
