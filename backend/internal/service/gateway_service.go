@@ -920,6 +920,7 @@ type GatewayService struct {
 	userGroupRateSF       singleflight.Group
 	modelsListCache       *gocache.Cache
 	modelsListCacheTTL    time.Duration
+	cRelayLimits          *gocache.Cache
 
 	modelAvailabilityDiagCache modelAvailabilityDiagnosisCache
 
@@ -996,6 +997,7 @@ func NewGatewayService(
 		settingService:        settingService,
 		modelsListCache:       gocache.New(modelsListTTL, time.Minute),
 		modelsListCacheTTL:    modelsListTTL,
+		cRelayLimits:          gocache.New(30*time.Second, time.Minute),
 		responseHeaderFilter:  compileResponseHeaderFilter(cfg),
 		tlsFPProfileService:   tlsFPProfileService,
 		channelService:        channelService,
@@ -1089,9 +1091,39 @@ func (s *GatewayService) GenerateSessionHash(parsed *ParsedRequest) string {
 	return ""
 }
 
+type readOnlyStickySessionKey struct{}
+
+type readOnlyStickySession struct {
+	groupID     int64
+	sessionHash string
+}
+
+// WithReadOnlyStickySession 只保护这次请求的指定绑定。重选仍用原会话参与调度和并发检查，
+// 但临时接手的账号不能改绑，也不能在完成时覆盖其他并发请求刚写入的绑定。
+func WithReadOnlyStickySession(ctx context.Context, groupID *int64, sessionHash string) context.Context {
+	return context.WithValue(ctx, readOnlyStickySessionKey{}, readOnlyStickySession{derefGroupID(groupID), sessionHash})
+}
+
+func (s *GatewayService) canWriteStickySession(ctx context.Context, groupID *int64, sessionHash string) bool {
+	if s.cache == nil || sessionHash == "" || IsAvailabilityProbeRequest(ctx) {
+		return false
+	}
+	if ctx == nil {
+		return true
+	}
+	protected, ok := ctx.Value(readOnlyStickySessionKey{}).(readOnlyStickySession)
+	return !ok || protected.groupID != derefGroupID(groupID) || protected.sessionHash != sessionHash
+}
+
+func (s *GatewayService) deleteStickySession(ctx context.Context, groupID *int64, sessionHash string) {
+	if s.canWriteStickySession(ctx, groupID, sessionHash) {
+		_ = s.cache.DeleteSessionAccountID(ctx, derefGroupID(groupID), sessionHash)
+	}
+}
+
 // BindStickySession sets session -> account binding with standard TTL.
 func (s *GatewayService) BindStickySession(ctx context.Context, groupID *int64, sessionHash string, accountID int64) error {
-	if IsAvailabilityProbeRequest(ctx) || sessionHash == "" || accountID <= 0 || s.cache == nil {
+	if accountID <= 0 || !s.canWriteStickySession(ctx, groupID, sessionHash) {
 		return nil
 	}
 	return s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), sessionHash, accountID, stickySessionTTL)
@@ -1104,7 +1136,7 @@ func (s *GatewayService) BindStickySession(ctx context.Context, groupID *int64, 
 // Any other value belongs to another request and survives. Caches without the
 // compare capability fall back to the unconditional write.
 func (s *GatewayService) BindStickySessionUnlessRebound(ctx context.Context, groupID *int64, sessionHash string, accountID int64, replaceableAccountIDs []int64) error {
-	if IsAvailabilityProbeRequest(ctx) || sessionHash == "" || accountID <= 0 || s.cache == nil {
+	if accountID <= 0 || !s.canWriteStickySession(ctx, groupID, sessionHash) {
 		return nil
 	}
 	if cache, ok := s.cache.(GatewayStickySessionCompareCache); ok {
@@ -1132,7 +1164,7 @@ func (s *GatewayService) bindGatewayStickySessionDuringSelection(ctx context.Con
 // account remains bound and automatically becomes eligible again if its
 // account rate recovers.
 func (s *GatewayService) BindStickySessionAfterProfitAdmission(ctx context.Context, groupID *int64, sessionHash string, accountID int64) error {
-	if IsAvailabilityProbeRequest(ctx) || sessionHash == "" || accountID <= 0 || s.cache == nil {
+	if accountID <= 0 || !s.canWriteStickySession(ctx, groupID, sessionHash) {
 		return nil
 	}
 	if !gatewayProfitControlGateActive(ctx) {

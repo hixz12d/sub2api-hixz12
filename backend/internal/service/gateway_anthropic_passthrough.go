@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -32,6 +34,67 @@ type anthropicPassthroughForwardInput struct {
 	OriginalModel string
 	RequestStream bool
 	StartTime     time.Time
+}
+
+const CRelayBackgroundBusyReason GatewayFailureReason = "crelay_background_busy"
+
+// 与 CRelay 接入时生成的内网账号地址一致。账号名称可自定义，不能作为来源凭据。
+var cRelayInternalBaseURL = regexp.MustCompile(`^http://172\.20\.0\.1/a/cc[a-z0-9]+/?$`)
+
+// 调度快照不含透传开关，按物理基址合并负载。写入提示时再用完整账号校验开关。
+func cRelayBaseURL(account *Account) string {
+	if account == nil || account.Platform != PlatformAnthropic || account.Type != AccountTypeAPIKey || account.ProxyID != nil {
+		return ""
+	}
+	base := account.GetBaseURL()
+	if !cRelayInternalBaseURL.MatchString(base) {
+		return ""
+	}
+	return strings.TrimSuffix(base, "/")
+}
+
+func (s *GatewayService) consumeCRelayHeaders(account *Account, resp *http.Response) GatewayFailureReason {
+	if resp == nil {
+		return ""
+	}
+	limits := resp.Header.Values("X-CRelay-Concurrency-Limit")
+	busy := resp.Header.Values("X-CRelay-Background-Busy")
+	if len(limits) == 0 && len(busy) == 0 {
+		return ""
+	}
+	resp.Header.Del("X-CRelay-Concurrency-Limit")
+	resp.Header.Del("X-CRelay-Background-Busy")
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusServiceUnavailable {
+		return ""
+	}
+	// 只认内网 Messages 直连的响应，拒绝重定向和其他上游的同名头。
+	base := cRelayBaseURL(account)
+	req := resp.Request
+	if base == "" || !account.IsAnthropicAPIKeyPassthroughEnabled() || req == nil || req.Response != nil || req.Method != http.MethodPost || req.URL == nil {
+		return ""
+	}
+	target := base + "/v1/messages"
+	if actual := req.URL.String(); actual != target && actual != target+"?beta=true" {
+		return ""
+	}
+	if len(limits) == 1 && s.cRelayLimits != nil {
+		if n, err := strconv.Atoi(limits[0]); err == nil && n >= 1 && n <= 10 && strconv.Itoa(n) == limits[0] {
+			s.cRelayLimits.SetDefault(base, n)
+		}
+	}
+	if resp.StatusCode == http.StatusServiceUnavailable && len(busy) == 1 && (busy[0] == "full" || busy[0] == "new_account_input") {
+		return CRelayBackgroundBusyReason
+	}
+	return ""
+}
+
+func anthropicPassthroughFailoverError(account *Account, status int, body []byte, reason GatewayFailureReason) *UpstreamFailoverError {
+	return &UpstreamFailoverError{
+		StatusCode:             status,
+		ResponseBody:           body,
+		RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(status),
+		Reason:                 reason,
+	}
 }
 
 func (s *GatewayService) forwardAnthropicAPIKeyPassthrough(
@@ -93,6 +156,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	}
 
 	var resp *http.Response
+	var failureReason GatewayFailureReason
 	retryStart := time.Now()
 	for attempt := 1; attempt <= maxRetryAttempts; attempt++ {
 		upstreamCtx, releaseUpstreamCtx := detachStreamUpstreamContext(ctx, input.RequestStream)
@@ -119,6 +183,8 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 				Passthrough: true,
 			})
 		}
+
+		failureReason = s.consumeCRelayHeaders(account, resp)
 
 		// 透传分支禁止 400 请求体降级重试（该重试会改写请求体）
 		if resp.StatusCode >= 400 && resp.StatusCode != 400 && s.shouldRetryUpstreamError(account, resp.StatusCode) {
@@ -203,11 +269,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 					return ""
 				}(),
 			})
-			return nil, &UpstreamFailoverError{
-				StatusCode:             resp.StatusCode,
-				ResponseBody:           respBody,
-				RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
-			}
+			return nil, anthropicPassthroughFailoverError(account, resp.StatusCode, respBody, failureReason)
 		}
 		return s.handleRetryExhaustedError(ctx, resp, c, account, input.RequestModel)
 	}
@@ -239,11 +301,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 				return ""
 			}(),
 		})
-		return nil, &UpstreamFailoverError{
-			StatusCode:             resp.StatusCode,
-			ResponseBody:           respBody,
-			RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
-		}
+		return nil, anthropicPassthroughFailoverError(account, resp.StatusCode, respBody, failureReason)
 	}
 
 	if resp.StatusCode >= 400 {

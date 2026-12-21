@@ -334,8 +334,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 
 	// 查询粘性会话绑定的账号 ID
 	var sessionBoundAccountID int64
+	var stickyLookupErr error
 	if sessionKey != "" {
-		sessionBoundAccountID, _ = h.gatewayService.GetCachedSessionAccountID(c.Request.Context(), apiKey.GroupID, sessionKey)
+		sessionBoundAccountID, stickyLookupErr = h.gatewayService.GetCachedSessionAccountID(c.Request.Context(), apiKey.GroupID, sessionKey)
 		// [DEBUG-STICKY] 打印粘性会话查询结果
 		reqLog.Info("sticky.cache_lookup",
 			zap.String("session_key", sessionKey),
@@ -749,6 +750,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		}
 	}()
 
+	// 退避会清空排除集，同号重试也可能没有排除项。只标记整个请求的第一次选号。
+	firstUnboundSelection := sessionKey != "" && !hasBoundSession && (stickyLookupErr == nil || errors.Is(stickyLookupErr, service.ErrStickySessionNotFound))
 	for {
 		fs := NewFailoverState(h.maxAccountSwitches, hasBoundSession)
 		fs.SetBoundAccountID(sessionBoundAccountID)
@@ -780,6 +783,10 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				if maskedCtx, ok := compositePoolSelectionRetryContext(selectCtx, poolDenials); ok {
 					selectCtx = maskedCtx
 				}
+			}
+			if firstUnboundSelection {
+				selectCtx = service.WithInitialUnboundMessagesSelection(selectCtx)
+				firstUnboundSelection = false
 			}
 			selection, err := h.gatewayService.SelectAccountWithLoadAwareness(selectCtx, schedAPIKey.GroupID, sessionKey, schedReqModel, fs.FailedAccountIDs, parsedReq.MetadataUserID, subject.UserID)
 			if err != nil {
@@ -1346,6 +1353,12 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 					switch action {
 					case FailoverContinue:
+						// 原号因本地容量暂缓后台请求并被排除时，后续重选只读原绑定。
+						// 同号重试还没决定换号，仍由最后一次失败的原因决定是否保留。
+						_, switched := fs.FailedAccountIDs[account.ID]
+						if switched && hasBoundSession && account.ID == sessionBoundAccountID && failoverErr.Reason == service.CRelayBackgroundBusyReason {
+							c.Request = c.Request.WithContext(service.WithReadOnlyStickySession(c.Request.Context(), apiKey.GroupID, sessionKey))
+						}
 						// 本次尝试已确定性失败，立即释放该账号的会话注册
 						h.gatewayService.ReleaseAccountSession(context.Background(), account, sessionKey)
 						delete(sessionSlotAccounts, account.ID)
