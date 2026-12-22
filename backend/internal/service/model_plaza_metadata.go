@@ -347,6 +347,12 @@ var plazaBuiltinModelCatalog = map[string]plazaModelCatalogEntry{
 		DescriptionEN: "High-efficiency Anthropic coding and agent workhorse with outstanding prompt cache savings",
 		Capabilities:  []string{"reasoning", "tools", "vision", "prompt_caching", "long_context", "code"},
 	},
+	"claude-sonnet-5-6": {
+		DisplayName: "Claude Sonnet 5.6", Vendor: "anthropic", ContextWindow: 1_000_000, MaxOutputTokens: 128_000,
+		DescriptionZH: "Anthropic 新一代均衡主力，自适应思考与五档推理力度，适合日常编程与 Agent 任务",
+		DescriptionEN: "Latest balanced Anthropic workhorse with adaptive thinking and five effort levels for everyday coding and agents",
+		Capabilities:  []string{"reasoning", "tools", "vision", "prompt_caching", "long_context", "code"},
+	},
 	"claude-opus-5": {
 		DisplayName: "Claude Opus 5", Vendor: "anthropic", ContextWindow: 1_000_000, MaxOutputTokens: 128_000,
 		DescriptionZH: "Claude 5 代顶级旗舰模型，擅长最复杂的系统架构与前沿推理任务",
@@ -357,6 +363,12 @@ var plazaBuiltinModelCatalog = map[string]plazaModelCatalogEntry{
 		DisplayName: "Claude Opus 5.5", Vendor: "anthropic", ContextWindow: 1_000_000, MaxOutputTokens: 128_000,
 		DescriptionZH: "Anthropic 顶级深度思考与软件工程旗舰，支持多档推理力度",
 		DescriptionEN: "Premier Anthropic reasoning and software engineering flagship with multi-level thinking effort",
+		Capabilities:  []string{"reasoning", "tools", "vision", "prompt_caching", "long_context", "code"},
+	},
+	"claude-opus-5-6": {
+		DisplayName: "Claude Opus 5.6", Vendor: "anthropic", ContextWindow: 1_000_000, MaxOutputTokens: 128_000,
+		DescriptionZH: "Anthropic 新一代 Opus 旗舰，自适应思考与五档推理力度，面向复杂工程与长程 Agent 任务",
+		DescriptionEN: "Latest Anthropic Opus flagship with adaptive thinking and five effort levels for complex engineering and long-running agents",
 		Capabilities:  []string{"reasoning", "tools", "vision", "prompt_caching", "long_context", "code"},
 	},
 	"claude-haiku-5-5": {
@@ -627,8 +639,10 @@ var plazaBuiltinPrefixRules = []plazaModelPrefixEntry{
 	{Prefix: "claude-fable-5-2", Entry: plazaBuiltinModelCatalog["claude-fable-5-2"]},
 	{Prefix: "claude-fable-5", Entry: plazaBuiltinModelCatalog["claude-fable-5-2"]},
 	{Prefix: "claude-mythos-5-2", Entry: plazaBuiltinModelCatalog["claude-mythos-5-2"]},
+	{Prefix: "claude-opus-5-6", Entry: plazaBuiltinModelCatalog["claude-opus-5-6"]},
 	{Prefix: "claude-opus-5-5", Entry: plazaBuiltinModelCatalog["claude-opus-5-5"]},
 	{Prefix: "claude-opus-5", Entry: plazaBuiltinModelCatalog["claude-opus-5"]},
+	{Prefix: "claude-sonnet-5-6", Entry: plazaBuiltinModelCatalog["claude-sonnet-5-6"]},
 	{Prefix: "claude-sonnet-5-5", Entry: plazaBuiltinModelCatalog["claude-sonnet-5-5"]},
 	{Prefix: "claude-sonnet-5", Entry: plazaBuiltinModelCatalog["claude-sonnet-5"]},
 	{Prefix: "claude-haiku-5-5", Entry: plazaBuiltinModelCatalog["claude-haiku-5-5"]},

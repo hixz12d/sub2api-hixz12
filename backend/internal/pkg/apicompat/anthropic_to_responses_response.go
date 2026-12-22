@@ -46,12 +46,6 @@ func anthropicCacheCreationInputTokens(usage AnthropicUsage) int {
 	return max(usage.CacheCreationInputTokens, 0)
 }
 
-func isSignedThinkingClaudeModel(model string) bool {
-	return claude.IsOpus55(model) || claude.IsSonnet55(model) || claude.IsHaiku55(model) ||
-		claude.IsOpus56(model) || claude.IsSonnet56(model) ||
-		claude.IsFable52(model) || claude.IsMythos52(model)
-}
-
 // AnthropicToResponsesResponse converts an Anthropic Messages response into a
 // Responses API response. This is the reverse of ResponsesToAnthropic and
 // enables Anthropic upstream responses to be returned in OpenAI Responses format.
@@ -76,7 +70,7 @@ func AnthropicToResponsesResponse(resp *AnthropicResponse) *ResponsesResponse {
 	for _, block := range resp.Content {
 		switch block.Type {
 		case "thinking", "redacted_thinking":
-			if isSignedThinkingClaudeModel(resp.Model) && (block.Signature != "" || block.Data != "") {
+			if claude.PreservesThinkingSignatures(resp.Model) && (block.Signature != "" || block.Data != "") {
 				item := ResponsesOutput{Type: "reasoning", ID: generateItemID(), EncryptedContent: encodeAnthropicThinking(block)}
 				if block.Thinking != "" {
 					item.Summary = []ResponsesSummary{{Type: "summary_text", Text: block.Thinking}}
@@ -95,7 +89,7 @@ func AnthropicToResponsesResponse(resp *AnthropicResponse) *ResponsesResponse {
 				})
 			}
 		case "text":
-			if isSignedThinkingClaudeModel(resp.Model) && block.Text != "" {
+			if claude.PreservesThinkingSignatures(resp.Model) && block.Text != "" {
 				outputs = append(outputs, ResponsesOutput{Type: "message", ID: generateItemID(), Role: "assistant", Status: "completed", Content: []ResponsesContentPart{{Type: "output_text", Text: block.Text}}})
 				continue
 			}
@@ -492,7 +486,7 @@ func ResponsesEventToSSE(evt ResponsesStreamEvent) (string, error) {
 func anthToResHandleMessageStart(evt *AnthropicStreamEvent, state *AnthropicEventToResponsesState) []ResponsesStreamEvent {
 	if evt.Message != nil {
 		state.ResponseID = evt.Message.ID
-		state.PreserveThinkingSignatures = state.PreserveThinkingSignatures || isSignedThinkingClaudeModel(evt.Message.Model)
+		state.PreserveThinkingSignatures = state.PreserveThinkingSignatures || claude.PreservesThinkingSignatures(evt.Message.Model)
 		if state.Model == "" {
 			state.Model = evt.Message.Model
 		}

@@ -203,6 +203,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 	}
 	ctx = s.withGroupContext(ctx, group)
 	ctx = s.withGatewayProfitControlGate(ctx, groupID)
+	ctx, stickyTracker := withStickySelectionTracker(ctx)
 
 	ctx, platform, hasForcePlatform, err := s.resolvePlatform(ctx, groupID, group, requestedModel)
 	if err != nil {
@@ -232,18 +233,27 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 	preserveStickyBinding := false
 	useCRelayLimits, _ := ctx.Value(initialUnboundMessagesSelectionKey{}).(bool)
 	useCRelayLimits = useCRelayLimits && !isProbe && sessionHash != "" && len(excludedIDs) == 0
-	if !isProbe {
-		if prefetch := prefetchedStickyAccountIDFromContext(ctx, groupID); prefetch > 0 {
-			stickyAccountID = prefetch
-			stickySource = "prefetch"
-		} else if sessionHash != "" && s.cache != nil {
-			if accountID, err := s.cache.GetSessionAccountID(ctx, derefGroupID(groupID), sessionHash); err == nil {
-				stickyAccountID = accountID
-				stickySource = "cache"
-			} else if useCRelayLimits && !errors.Is(err, ErrStickySessionNotFound) {
-				useCRelayLimits = false
-			}
+	if isProbe {
+		// 可用性探测不读也不写粘性绑定，没有需要回滚的状态。
+		stickyTracker.initialKnown = true
+	} else if prefetch := prefetchedStickyAccountIDFromContext(ctx, groupID); prefetch > 0 {
+		stickyAccountID = prefetch
+		stickySource = "prefetch"
+		stickyTracker.initialAccountID = prefetch
+		stickyTracker.initialKnown = true
+	} else if sessionHash != "" && s.cache != nil {
+		if accountID, err := s.cache.GetSessionAccountID(ctx, derefGroupID(groupID), sessionHash); err == nil {
+			stickyAccountID = accountID
+			stickySource = "cache"
+			stickyTracker.initialAccountID = accountID
+			stickyTracker.initialKnown = true
+		} else if errors.Is(err, ErrStickySessionNotFound) {
+			stickyTracker.initialKnown = true
+		} else {
+			useCRelayLimits = false
 		}
+	} else {
+		stickyTracker.initialKnown = true
 	}
 	useCRelayLimits = useCRelayLimits && stickyAccountID == 0
 
@@ -277,6 +287,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		softSpilloverFallbackExhausted := false
 
 		for {
+			stickyTracker.bound = false
 			account, err := s.SelectAccountForModelWithExclusions(ctx, groupID, sessionHash, requestedModel, localExcluded)
 			if err != nil {
 				if preserveStickyBinding {
@@ -286,6 +297,17 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 					continue
 				}
 				return nil, err
+			}
+			rollbackRejectedLegacyCandidate := func() {
+				if !stickyTracker.bound {
+					return
+				}
+				restoreID := stickyAccountID
+				if stickyTracker.cleared || restoreID == account.ID {
+					restoreID = 0
+				}
+				_ = s.RollbackTentativeStickySession(ctx, groupID, sessionHash, account.ID, restoreID)
+				stickyTracker.bound = false
 			}
 
 			if !softSpilloverFallbackExhausted && stickyAccountID > 0 && stickyAccountID == account.ID {
@@ -303,6 +325,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 				// 获取槽位后检查会话限制（使用 sessionHash 作为会话标识符）
 				if !s.checkAndRegisterSession(ctx, account, sessionHash) {
 					result.ReleaseFunc()                   // 释放槽位
+					rollbackRejectedLegacyCandidate()      // 回滚被会话限制拒绝的临时绑定
 					localExcluded[account.ID] = struct{}{} // 排除此账号
 					continue                               // 重新选择
 				}
@@ -315,6 +338,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 
 			// 对于等待计划的情况，也需要先检查会话限制
 			if !s.checkAndRegisterSession(ctx, account, sessionHash) {
+				rollbackRejectedLegacyCandidate()
 				localExcluded[account.ID] = struct{}{}
 				continue
 			}
@@ -655,17 +679,21 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 							result.ReleaseFunc() // 释放槽位，继续尝试下一个账号
 							continue
 						}
+						selection, selErr := s.newSelectionResult(ctx, groupID, item.account, true, result.ReleaseFunc, nil)
+						if selErr != nil {
+							return nil, selErr
+						}
+						selection.PreserveStickyBinding = preserveStickyBinding
 						if sessionHash != "" && s.cache != nil && !preserveStickyBinding {
 							_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, item.account.ID)
+							if stickyTracker.bound {
+								selection.stickySessionBound = true
+							}
 						}
 						if s.debugModelRoutingEnabled() {
 							logger.LegacyPrintf("service.gateway", "[ModelRoutingDebug] routed select: group_id=%v model=%s session=%s account=%d", derefGroupID(groupID), requestedModel, shortSessionHash(sessionHash), item.account.ID)
 						}
-						selection, selectErr := s.newSelectionResult(ctx, groupID, item.account, true, result.ReleaseFunc, nil)
-						if selection != nil {
-							selection.PreserveStickyBinding = preserveStickyBinding
-						}
-						return selection, selectErr
+						return selection, nil
 					}
 				}
 
@@ -766,9 +794,6 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 									"session", shortSessionHash(sessionHash),
 									"result", "slot_acquired",
 								)
-								if s.canWriteStickySession(ctx, groupID, sessionHash) {
-									_ = s.cache.RefreshSessionTTL(ctx, derefGroupID(groupID), sessionHash, stickySessionTTL)
-								}
 								return s.newSelectionResult(ctx, groupID, account, true, result.ReleaseFunc, nil)
 							}
 						} else {
@@ -980,14 +1005,18 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 				if !s.checkAndRegisterSession(ctx, selected.account, sessionHash) {
 					result.ReleaseFunc() // 释放槽位，继续尝试下一个账号
 				} else {
+					selection, selErr := s.newSelectionResult(ctx, groupID, selected.account, true, result.ReleaseFunc, nil)
+					if selErr != nil {
+						return nil, selErr
+					}
+					selection.PreserveStickyBinding = preserveStickyBinding
 					if sessionHash != "" && s.cache != nil && !preserveStickyBinding {
 						_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, selected.account.ID)
+						if stickyTracker.bound {
+							selection.stickySessionBound = true
+						}
 					}
-					selection, selectErr := s.newSelectionResult(ctx, groupID, selected.account, true, result.ReleaseFunc, nil)
-					if selection != nil {
-						selection.PreserveStickyBinding = preserveStickyBinding
-					}
-					return selection, selectErr
+					return selection, nil
 				}
 			}
 
@@ -1032,12 +1061,15 @@ func (s *GatewayService) tryAcquireByLegacyOrder(ctx context.Context, candidates
 				result.ReleaseFunc() // 释放槽位，继续尝试下一个账号
 				continue
 			}
-			if sessionHash != "" && s.cache != nil {
-				_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, acc.ID)
-			}
 			selection, err := s.newSelectionResult(ctx, groupID, acc, true, result.ReleaseFunc, nil)
 			if err != nil {
 				return nil, false, err
+			}
+			if sessionHash != "" && s.cache != nil {
+				_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, acc.ID)
+				if tracker := stickySelectionTrackerFromContext(ctx); tracker != nil && tracker.bound {
+					selection.stickySessionBound = true
+				}
 			}
 			return selection, true, nil
 		}
@@ -1937,14 +1969,21 @@ func (s *GatewayService) newSelectionResult(ctx context.Context, groupID *int64,
 			effectiveGroup = g
 		}
 	}
-	return attachSelectionProfitGate(ctx, &AccountSelectionResult{
+	selection := &AccountSelectionResult{
 		Account:        hydrated,
 		Acquired:       acquired,
 		ReleaseFunc:    release,
 		WaitPlan:       waitPlan,
 		EffectiveGroup: effectiveGroup,
 		SelectionCtx:   ctx,
-	}), nil
+	}
+	if tracker := stickySelectionTrackerFromContext(ctx); tracker != nil {
+		selection.stickyInitialAccountID = tracker.initialAccountID
+		selection.stickyInitialKnown = tracker.initialKnown
+		selection.stickySessionCleared = tracker.cleared
+		selection.stickySessionBound = tracker.bound
+	}
+	return attachSelectionProfitGate(ctx, selection), nil
 }
 
 // filterByMinPriority 过滤出优先级最小的账号集合

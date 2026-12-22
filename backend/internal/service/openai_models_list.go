@@ -359,8 +359,12 @@ func (s *OpenAIGatewayService) FetchPinnedOpenAIModelsList(ctx context.Context, 
 			}
 		}
 	}
-	if filter := group.ModelListingFilter(); filter.Enabled {
-		models = selectModelCatalogEntries(byID, filter.FilterForListing(modelIDs))
+	listing := group.ModelListingFilter()
+	if listing.Enabled {
+		modelIDs = listing.FilterForListing(modelIDs)
+	}
+	if filter := s.channelService.modelListingFilter(ctx, group.ID); filter != nil || listing.Enabled {
+		models = selectModelCatalogEntries(byID, filter.FilterIDs(modelIDs))
 	}
 	body, err := json.Marshal(struct {
 		Object string            `json:"object"`

@@ -163,6 +163,9 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
     CMD wget -q -T 5 -O /dev/null http://localhost:${SERVER_PORT:-8080}/health || exit 1
 
+# 生产由外部 Nginx + 双容器轮换发布，容器内不再套一层进程守护，SIGTERM 直接由服务自身处理。
+ENV SUB2API_NO_SUPERVISOR=1
+
 # Run the application (entrypoint fixes /app/data ownership then execs as sub2api)
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["/app/sub2api"]

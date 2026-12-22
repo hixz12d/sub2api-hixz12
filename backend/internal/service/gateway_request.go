@@ -734,12 +734,10 @@ func StripEmptyTextBlocks(body []byte) []byte {
 	return out
 }
 
-// isClaude55SignedThinkingModel identifies models (including Fable/Mythos 5.2) whose default thinking mode
+// isClaude55SignedThinkingModel identifies models (including Claude 5.6) whose default thinking mode
 // requires signed history to survive protocol conversion and request filtering.
 func isClaude55SignedThinkingModel(model string) bool {
-	return claude.IsOpus55(model) || claude.IsSonnet55(model) || claude.IsHaiku55(model) ||
-		claude.IsOpus56(model) || claude.IsSonnet56(model) ||
-		claude.IsFable52(model) || claude.IsMythos52(model)
+	return claude.PreservesThinkingSignatures(model)
 }
 
 // validateClaude55Request rejects settings that the upstream cannot honor.
@@ -747,6 +745,14 @@ func isClaude55SignedThinkingModel(model string) bool {
 func validateClaude55Request(body []byte, model string) error {
 	if !isClaude55SignedThinkingModel(model) {
 		return nil
+	}
+	if claude.Claude56ModelID(model) != "" {
+		// temperature / top_p 的官方默认值仍可传，由下方统一校验；这两项传任何值都会被拒。
+		for _, field := range []string{"top_k", "thinking.budget_tokens"} {
+			if res := gjson.GetBytes(body, field); res.Exists() && res.Type != gjson.Null {
+				return fmt.Errorf("%s does not support %s; omit it", model, field)
+			}
+		}
 	}
 	isSonnet55 := claude.IsSonnet55(model)
 	isHaiku55 := claude.IsHaiku55(model)
@@ -807,18 +813,18 @@ func validateClaude55Request(body []byte, model string) error {
 		}
 	}
 	if isSonnet55 || isHaiku55 || isClaude52 || isClaude56 {
-		if temperature := gjson.GetBytes(body, "temperature"); temperature.Exists() && (temperature.Type != gjson.Number || temperature.Float() != 1) {
+		if temperature := gjson.GetBytes(body, "temperature"); temperature.Exists() && (!isClaude56 || temperature.Type != gjson.Null) && (temperature.Type != gjson.Number || temperature.Float() != 1) {
 			return fmt.Errorf("%s does not support non-default temperature", modelName)
 		}
 		// Haiku 5.5 只接受显式 top_p=0.99；保留 Sonnet 5.5 既有的区间策略。
-		if topP := gjson.GetBytes(body, "top_p"); topP.Exists() && (topP.Type != gjson.Number ||
+		if topP := gjson.GetBytes(body, "top_p"); topP.Exists() && (!isClaude56 || topP.Type != gjson.Null) && (topP.Type != gjson.Number ||
 			((isHaiku55 || isClaude52 || isClaude56) && topP.Float() != 0.99) || (isSonnet55 && (topP.Float() < 0.99 || topP.Float() > 1))) {
 			return fmt.Errorf("%s does not support non-default top_p", modelName)
 		}
-		if gjson.GetBytes(body, "top_k").Exists() {
+		if topK := gjson.GetBytes(body, "top_k"); topK.Exists() && (!isClaude56 || topK.Type != gjson.Null) {
 			return fmt.Errorf("%s does not support top_k", modelName)
 		}
-		if (isHaiku55 || isClaude52 || isClaude56) && gjson.GetBytes(body, "temperature").Exists() && gjson.GetBytes(body, "top_p").Exists() {
+		if (isHaiku55 || isClaude52 || isClaude56) && gjson.GetBytes(body, "temperature").Type != gjson.Null && gjson.GetBytes(body, "top_p").Type != gjson.Null {
 			return fmt.Errorf("%s does not allow temperature and top_p together; omit both", modelName)
 		}
 	}
@@ -838,7 +844,7 @@ func validateClaude55Request(body []byte, model string) error {
 // 策略 (anthropic-strict only)：
 //   - 当 thinking.type 不是 "enabled"/"adaptive"：移除所有 thinking 相关块
 //   - 当 thinking.type 是 "enabled"/"adaptive"：移除缺失/无效 signature 的 thinking 块（避免 400）
-//   - 对要求签名历史完整的 5.5 模型，一旦有无效块，移除历史中的全部 thinking 块
+//   - 对要求签名历史完整的模型，一旦有无效块，移除历史中的全部 thinking 块
 func FilterThinkingBlocks(body []byte, mappedModel string) []byte {
 	if !ShouldPreFilterThinkingBlocks(mappedModel) {
 		return body
