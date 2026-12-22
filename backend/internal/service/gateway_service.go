@@ -1093,7 +1093,19 @@ func (s *GatewayService) GenerateSessionHash(parsed *ParsedRequest) string {
 		)
 	}
 
-	// 2. 提取带 cache_control: {type: "ephemeral"} 的内容
+	// 2. 客户端用其他请求头或正文字段带来的会话 ID
+	if hash := explicitSessionHash(parsed); hash != "" {
+		slog.Info("sticky.hash_source", "source", "explicit_session_id", "hash", hash)
+		return hash
+	}
+
+	// 3. 没有会话 ID：用对话开头计算，后续追加消息不改变结果
+	if hash := contentSessionHash(parsed); hash != "" {
+		slog.Info("sticky.hash_source", "source", "content_session_seed", "hash", hash)
+		return hash
+	}
+
+	// 4. 没有可用的 user 消息：提取带 cache_control: {type: "ephemeral"} 的内容
 	cacheableContent := s.extractCacheableContent(parsed)
 	if cacheableContent != "" {
 		hash := s.hashContent(cacheableContent)
@@ -1104,7 +1116,7 @@ func (s *GatewayService) GenerateSessionHash(parsed *ParsedRequest) string {
 		return hash
 	}
 
-	// 3. 最后 fallback: 使用 session上下文 + system + 所有消息的完整摘要串
+	// 5. 最后 fallback: 使用 session上下文 + system + 所有消息的完整摘要串
 	var combined strings.Builder
 	// 混入请求上下文区分因子，避免不同用户相同消息产生相同 hash
 	if parsed.SessionContext != nil {
