@@ -126,6 +126,7 @@ type AnthropicTool struct {
 	Name         string                 `json:"name"`
 	Description  string                 `json:"description,omitempty"`
 	InputSchema  json.RawMessage        `json:"input_schema,omitempty"` // JSON Schema object
+	Strict       bool                   `json:"strict,omitempty"`
 	CacheControl *AnthropicCacheControl `json:"cache_control,omitempty"`
 	// DeferLoading marks a tool Claude Code reveals through ToolSearch.
 	DeferLoading bool `json:"defer_loading,omitempty"`

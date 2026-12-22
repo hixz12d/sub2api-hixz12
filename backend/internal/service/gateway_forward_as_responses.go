@@ -87,11 +87,19 @@ func (s *GatewayService) ForwardAsResponses(
 		return nil, err
 	}
 	responsesReq.Model = mappedModel
+	if len(clientToolMapping.CustomTools) > 0 {
+		for i := range responsesReq.Tools {
+			if clientToolMapping.CustomTools[responsesReq.Tools[i].Name] {
+				responsesReq.Tools[i].Strict = nil
+			}
+		}
+	}
 	anthropicReq, err := apicompat.ResponsesToAnthropicRequest(&responsesReq)
 	if err != nil {
-		if isClaude55SignedThinkingModel(mappedModel) {
-			writeResponsesError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		if responsesToolsShifted(body, &responsesReq, clientToolMapping) {
+			err = apicompat.StripStrictToolSchemaErrorIndex(err)
 		}
+		writeResponsesError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, fmt.Errorf("convert responses to anthropic: %w", err)
 	}
 
@@ -260,6 +268,30 @@ func (s *GatewayService) ForwardAsResponses(
 	}
 
 	return result, handleErr
+}
+
+func responsesToolsShifted(origBody []byte, adapted *apicompat.ResponsesRequest, mapping apicompat.ResponsesClientToolMapping) bool {
+	if len(mapping.NamespaceTools) > 0 {
+		return true
+	}
+	origTools := gjson.GetBytes(origBody, "tools")
+	if !origTools.IsArray() {
+		return true
+	}
+	origItems := origTools.Array()
+	if len(origItems) != len(adapted.Tools) {
+		return true
+	}
+	for i, item := range origItems {
+		typ := strings.TrimSpace(item.Get("type").String())
+		if typ == "namespace" {
+			return true
+		}
+		if typ == "function" && adapted.Tools[i].Name != item.Get("name").String() {
+			return true
+		}
+	}
+	return false
 }
 
 func adaptResponsesClientToolsForAnthropic(body []byte) ([]byte, apicompat.ResponsesClientToolMapping, error) {

@@ -1,8 +1,10 @@
 package apicompat
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -17,8 +19,9 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 	isOpus55 := claude.IsOpus55(req.Model)
 	isSonnet55 := claude.IsSonnet55(req.Model)
 	isHaiku55 := claude.IsHaiku55(req.Model)
+	isClaude56 := claude.IsOpus56(req.Model) || claude.IsSonnet56(req.Model)
 	isFableOrMythos52 := claude.IsFable52(req.Model) || claude.IsMythos52(req.Model)
-	isAdaptiveModel := isOpus55 || isSonnet55 || isHaiku55 || isFableOrMythos52
+	isAdaptiveModel := isOpus55 || isSonnet55 || isHaiku55 || isClaude56 || isFableOrMythos52
 	system, messages, err := convertResponsesInputToAnthropic(req.Instructions, req.Input, isAdaptiveModel)
 	if err != nil {
 		return nil, err
@@ -47,6 +50,9 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 
 	// Convert tools
 	if len(req.Tools) > 0 {
+		if err := validateStrictResponsesTools(req.Tools); err != nil {
+			return nil, err
+		}
 		out.Tools = convertResponsesToAnthropicTools(req.Tools)
 	}
 
@@ -57,6 +63,10 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 			return nil, fmt.Errorf("convert tool_choice: %w", err)
 		}
 		out.ToolChoice = tc
+	}
+
+	if req.ParallelToolCalls != nil && !*req.ParallelToolCalls && len(out.Tools) > 0 {
+		out.ToolChoice = applyDisableParallelToolUse(out.ToolChoice)
 	}
 
 	// The 5.5 models and Fable/Mythos 5.2 reject manual thinking.
@@ -90,7 +100,7 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 				return nil, fmt.Errorf("claude-sonnet-5-5 does not support non-default top_p")
 			}
 		}
-		if isHaiku55 || isFableOrMythos52 {
+		if isHaiku55 || isFableOrMythos52 || isClaude56 {
 			if req.Temperature != nil && *req.Temperature != 1 {
 				return nil, fmt.Errorf("%s does not support non-default temperature", req.Model)
 			}
@@ -758,6 +768,7 @@ func convertResponsesToAnthropicTools(tools []ResponsesTool) []AnthropicTool {
 				Name:        t.Name,
 				Description: t.Description,
 				InputSchema: normalizeAnthropicInputSchema(t.Parameters),
+				Strict:      t.Strict != nil && *t.Strict,
 			})
 		case t.Type == "custom":
 			out = append(out, AnthropicTool{
@@ -866,4 +877,109 @@ func convertResponsesToAnthropicToolChoice(raw json.RawMessage) (json.RawMessage
 
 	// Pass through unknown
 	return raw, nil
+}
+
+type strictToolSchemaError struct {
+	index int
+}
+
+func (e *strictToolSchemaError) Error() string {
+	if e.index < 0 {
+		return "tools[].parameters: strict tools require an object schema without a root oneOf, anyOf or allOf"
+	}
+	return fmt.Sprintf("tools[%d].parameters: strict tools require an object schema without a root oneOf, anyOf or allOf", e.index)
+}
+
+// StripStrictToolSchemaErrorIndex removes a numeric tool index when client
+// tools were expanded or reordered before conversion.
+func StripStrictToolSchemaErrorIndex(err error) error {
+	var strictErr *strictToolSchemaError
+	if errors.As(err, &strictErr) {
+		return &strictToolSchemaError{index: -1}
+	}
+	return err
+}
+
+// ClearResponsesToolStrict clears strict flags on request tools before
+// converting requests destined for non-Anthropic upstreams.
+func ClearResponsesToolStrict(req *ResponsesRequest) {
+	if req == nil {
+		return
+	}
+	clearResponsesToolsStrict(req.Tools)
+}
+
+func clearResponsesToolsStrict(tools []ResponsesTool) {
+	for i := range tools {
+		tools[i].Strict = nil
+		if len(tools[i].Tools) > 0 {
+			clearResponsesToolsStrict(tools[i].Tools)
+		}
+		if len(tools[i].Children) > 0 {
+			clearResponsesToolsStrict(tools[i].Children)
+		}
+	}
+}
+
+func validateStrictResponsesTools(tools []ResponsesTool) error {
+	for i, t := range tools {
+		if t.Type != "function" || t.Strict == nil || !*t.Strict {
+			continue
+		}
+		if !isValidStrictAnthropicToolSchema(t.Parameters) {
+			return &strictToolSchemaError{index: i}
+		}
+	}
+	return nil
+}
+
+func isValidStrictAnthropicToolSchema(schema json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(schema)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return true
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &m); err != nil || m == nil {
+		return false
+	}
+	for _, keyword := range anthropicInputSchemaUnionKeywords {
+		if _, ok := m[keyword]; ok {
+			return false
+		}
+	}
+	if typeRaw, ok := m["type"]; ok {
+		var typ string
+		if err := json.Unmarshal(typeRaw, &typ); err != nil || typ != "object" {
+			return false
+		}
+	}
+	return true
+}
+
+func applyDisableParallelToolUse(toolChoice json.RawMessage) json.RawMessage {
+	trimmed := bytes.TrimSpace(toolChoice)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return json.RawMessage(`{"type":"auto","disable_parallel_tool_use":true}`)
+	}
+
+	var tc map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &tc); err != nil || tc == nil {
+		return toolChoice
+	}
+	var typ string
+	rawType, ok := tc["type"]
+	if !ok || json.Unmarshal(rawType, &typ) != nil {
+		return toolChoice
+	}
+	switch typ {
+	case "auto", "any", "tool":
+		tc["disable_parallel_tool_use"] = json.RawMessage("true")
+		updated, err := json.Marshal(tc)
+		if err != nil {
+			return toolChoice
+		}
+		return updated
+	default:
+		return toolChoice
+	}
 }

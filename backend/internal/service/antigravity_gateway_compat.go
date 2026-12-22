@@ -192,6 +192,7 @@ func convertAntigravityCompatResponsesToAnthropic(request *apicompat.ResponsesRe
 			}
 		}
 	}
+	apicompat.ClearResponsesToolStrict(request)
 	return apicompat.ResponsesToAnthropicRequest(request)
 }
 

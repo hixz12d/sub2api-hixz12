@@ -58,6 +58,16 @@ func IsHaiku55(model string) bool {
 	return normalizeEffortModelID(model) == "claude-haiku-5-5"
 }
 
+// IsOpus56 identifies the fixed Opus 5.6 ID after provider/local suffix normalization.
+func IsOpus56(model string) bool {
+	return normalizeEffortModelID(model) == "claude-opus-5-6"
+}
+
+// IsSonnet56 identifies the fixed Sonnet 5.6 ID after provider/local suffix normalization.
+func IsSonnet56(model string) bool {
+	return normalizeEffortModelID(model) == "claude-sonnet-5-6"
+}
+
 // IsFable52 identifies Fable 5.2 after provider/local suffix normalization.
 func IsFable52(model string) bool {
 	return normalizeEffortModelID(model) == "claude-fable-5-2"
@@ -89,6 +99,12 @@ func normalizeEffortModelID(model string) string {
 	}
 	if id == "claude-haiku-5.5" {
 		id = "claude-haiku-5-5"
+	}
+	if id == "claude-opus-5.6" {
+		id = "claude-opus-5-6"
+	}
+	if id == "claude-sonnet-5.6" {
+		id = "claude-sonnet-5-6"
 	}
 	if mapped, ok := ModelIDReverseOverrides[id]; ok {
 		id = mapped
