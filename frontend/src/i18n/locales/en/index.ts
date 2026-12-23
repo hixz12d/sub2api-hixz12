@@ -14,6 +14,7 @@ import appShell from './appShell'
 import authPages from './authPages'
 import resetCards from './resetCards'
 import userMessages from './userMessages'
+import tutorial from './tutorial'
 
 export default {
   adminAccessKeys,
@@ -32,4 +33,5 @@ export default {
   ...authPages,
   ...resetCards,
   userMessages,
+  ...tutorial,
 }

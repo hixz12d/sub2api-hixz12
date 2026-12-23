@@ -398,6 +398,18 @@ const routes: RouteRecordRaw[] = [
   // 仪表盘与充值/兑换/订单/邀请返利按界面风格二选一（见上方 classicUserRoutes / modernUserRoutes）
   ...(isClassicUi() ? classicUserRoutes : modernUserRoutes),
   {
+    path: '/tutorial',
+    name: 'Tutorial',
+    component: () => import('@/views/user/TutorialView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Getting Started',
+      titleKey: 'tutorial.title',
+      descriptionKey: 'tutorial.description'
+    }
+  },
+  {
     path: '/keys',
     name: 'Keys',
     component: () => import('@/views/user/KeysView.vue'),

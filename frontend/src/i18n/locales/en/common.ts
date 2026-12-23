@@ -165,6 +165,7 @@ export default {
   // Navigation
   nav: {
     dashboard: 'Dashboard',
+    tutorial: 'Getting Started',
     announcements: 'Announcements',
     apiKeys: 'API Keys',
     batchImage: 'Batch Images',
