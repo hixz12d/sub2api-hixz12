@@ -980,6 +980,7 @@ type GatewayService struct {
 	tlsFPProfileService   *TLSFingerprintProfileService
 	balanceNotifyService  *BalanceNotifyService
 	userPlatformQuotaRepo UserPlatformQuotaRepository
+	accountSeats          *AccountSeatService // 由 ProvideAccountSeatService 在启动时写入，可为空
 }
 
 // NewGatewayService creates a new GatewayService

@@ -15,6 +15,7 @@ import authPages from './authPages'
 import resetCards from './resetCards'
 import userMessages from './userMessages'
 import tutorial from './tutorial'
+import accountSeats from './accountSeats'
 
 export default {
   adminAccessKeys,
@@ -34,4 +35,5 @@ export default {
   ...resetCards,
   userMessages,
   ...tutorial,
+  accountSeats,
 }

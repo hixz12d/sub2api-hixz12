@@ -1,0 +1,595 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"golang.org/x/sync/singleflight"
+)
+
+// 固定分号：开启后，分组内的用户只使用自己名单里的账号。规则见 account_seats_plan.go。
+// 预览档只计算名单，不影响选号。
+
+const (
+	SeatModeOff     = "off"
+	SeatModePreview = "preview"
+	SeatModeOn      = "on"
+
+	seatRuntimeInterval = 10 * time.Second
+	seatPlanInterval    = time.Minute
+	seatUsageTTL        = 10 * time.Minute
+	seatOpTimeout       = 20 * time.Second
+)
+
+var (
+	ErrSeatGroupInvalid = infraerrors.BadRequest("ACCOUNT_SEAT_GROUP_INVALID", "group does not support account seats")
+	ErrSeatInvalid      = infraerrors.BadRequest("ACCOUNT_SEAT_INVALID", "invalid account seat operation")
+)
+
+type SeatGroup struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Mode     string `json:"mode"`
+	Accounts int    `json:"accounts"`
+}
+
+// SeatRuntime 是请求期使用的只读快照。
+type SeatRuntime struct {
+	Seats    map[int64][]Seat         // 用户 → 名单，按先后排序
+	Accounts map[int64]*SeatAccount   // 账号 → 用量
+	Blocked  map[int64]map[int64]bool // 用户 → 超过平均份额、暂停接新对话的账号
+}
+
+type AccountSeatRepository interface {
+	ListGroups(ctx context.Context) ([]SeatGroup, error)
+	SetMode(ctx context.Context, groupID int64, mode string) error
+	LoadState(ctx context.Context, groupID int64) (*SeatState, error)
+	LoadSessionUsage(ctx context.Context, accountIDs []int64) (map[int64]map[int64]float64, error)
+	// LoadUsage 汇总分组用户的用量；wide 为真时加上同平台其他分组里近期活跃的用户。
+	LoadUsage(ctx context.Context, groupID, extraUserID int64, wide bool) (*SeatUsage, error)
+	// Update 在分组锁内读取最新名单、执行 fn 并保存；fn 返回 false 时不保存名单。
+	Update(ctx context.Context, groupID int64, fn func(*SeatState) (bool, error)) error
+	ListEvents(ctx context.Context, groupID int64, limit int) ([]SeatEvent, error)
+}
+
+type seatSnapshot struct {
+	modes  map[int64]string
+	groups map[int64]*SeatRuntime
+}
+
+type seatUsageEntry struct {
+	usage *SeatUsage
+	at    time.Time
+}
+
+type AccountSeatService struct {
+	repo     AccountSeatRepository
+	snapshot atomic.Pointer[seatSnapshot]
+	flight   singleflight.Group
+
+	mu     sync.Mutex
+	usage  map[int64]seatUsageEntry
+	noSeat map[string]time.Time
+}
+
+func NewAccountSeatService(repo AccountSeatRepository) *AccountSeatService {
+	return &AccountSeatService{repo: repo, usage: map[int64]seatUsageEntry{}, noSeat: map[string]time.Time{}}
+}
+
+// ProvideAccountSeatService 创建固定分号服务，接入 Claude 选号并启动后台任务。
+func ProvideAccountSeatService(repo AccountSeatRepository, gateway *GatewayService) *AccountSeatService {
+	s := NewAccountSeatService(repo)
+	gateway.accountSeats = s
+	go s.run()
+	return s
+}
+
+func (s *AccountSeatService) run() {
+	runtimeTick := time.NewTicker(seatRuntimeInterval)
+	planTick := time.NewTicker(seatPlanInterval)
+	defer runtimeTick.Stop()
+	defer planTick.Stop()
+	s.safely("refresh", s.refresh)
+	for {
+		select {
+		case <-runtimeTick.C:
+			s.safely("refresh", s.refresh)
+		case <-planTick.C:
+			s.safely("plan", s.planAll)
+		}
+	}
+}
+
+func (s *AccountSeatService) safely(name string, fn func(context.Context) error) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("account_seats_panic", "task", name, "panic", r)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), seatOpTimeout)
+	defer cancel()
+	if err := fn(ctx); err != nil {
+		slog.Warn("account_seats_task_failed", "task", name, "error", err)
+	}
+}
+
+func (s *AccountSeatService) refresh(ctx context.Context) error {
+	groups, err := s.repo.ListGroups(ctx)
+	if err != nil {
+		return err
+	}
+	next := &seatSnapshot{modes: map[int64]string{}, groups: map[int64]*SeatRuntime{}}
+	for _, g := range groups {
+		next.modes[g.ID] = g.Mode
+		if g.Mode != SeatModeOn {
+			continue
+		}
+		state, err := s.repo.LoadState(ctx, g.ID)
+		if err != nil {
+			return err
+		}
+		runtime, err := s.buildRuntime(ctx, state)
+		if err != nil {
+			return err
+		}
+		next.groups[g.ID] = runtime
+	}
+	s.snapshot.Store(next)
+	return nil
+}
+
+func (s *AccountSeatService) buildRuntime(ctx context.Context, state *SeatState) (*SeatRuntime, error) {
+	r := &SeatRuntime{Seats: map[int64][]Seat{}, Accounts: map[int64]*SeatAccount{}, Blocked: map[int64]map[int64]bool{}}
+	for _, a := range state.Accounts {
+		r.Accounts[a.ID] = a
+	}
+	users := map[int64]int{}
+	for _, seat := range state.Seats {
+		r.Seats[seat.UserID] = append(r.Seats[seat.UserID], *seat)
+		users[seat.AccountID]++
+	}
+	var crowded []int64
+	for _, a := range state.Accounts {
+		if a.Session >= seatFairShareSession && users[a.ID] > 1 {
+			crowded = append(crowded, a.ID)
+		}
+	}
+	if len(crowded) == 0 {
+		return r, nil
+	}
+	used, err := s.repo.LoadSessionUsage(ctx, crowded)
+	if err != nil {
+		return nil, err
+	}
+	for accountID, byUser := range used {
+		total, active := 0.0, 0
+		for _, cost := range byUser {
+			if total += cost; cost > 0 {
+				active++
+			}
+		}
+		if active < 2 {
+			continue
+		}
+		share := total / r.Accounts[accountID].Session / float64(active)
+		for userID, cost := range byUser {
+			if cost > share {
+				if r.Blocked[userID] == nil {
+					r.Blocked[userID] = map[int64]bool{}
+				}
+				r.Blocked[userID][accountID] = true
+			}
+		}
+	}
+	return r, nil
+}
+
+func (s *AccountSeatService) current(ctx context.Context) (*seatSnapshot, error) {
+	// 已有快照时一直沿用，由后台任务更新；名单很少变化，数据库短暂故障不影响选号。
+	if snap := s.snapshot.Load(); snap != nil {
+		return snap, nil
+	}
+	if err := s.reload(ctx); err != nil {
+		return nil, err
+	}
+	return s.snapshot.Load(), nil
+}
+
+func (s *AccountSeatService) reload(ctx context.Context) error {
+	_, err, _ := s.flight.Do("refresh", func() (any, error) {
+		opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), seatOpTimeout)
+		defer cancel()
+		return nil, s.refresh(opCtx)
+	})
+	return err
+}
+
+func (s *AccountSeatService) planAll(ctx context.Context) error {
+	groups, err := s.repo.ListGroups(ctx)
+	if err != nil {
+		return err
+	}
+	var failed error
+	for _, g := range groups {
+		if g.Mode == SeatModeOff {
+			continue
+		}
+		if err := s.plan(ctx, g.ID, g.Mode, 0, false); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("group %d: %w", g.ID, err))
+		}
+	}
+	return failed
+}
+
+func (s *AccountSeatService) loadUsage(ctx context.Context, groupID, extraUserID int64, mode string, fresh bool) (*SeatUsage, error) {
+	s.mu.Lock()
+	entry, ok := s.usage[groupID]
+	s.mu.Unlock()
+	if ok && !fresh && time.Since(entry.at) < seatUsageTTL && (extraUserID == 0 || entry.usage.Known[extraUserID]) {
+		return entry.usage, nil
+	}
+	usage, err := s.repo.LoadUsage(ctx, groupID, extraUserID, mode == SeatModePreview)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.usage[groupID] = seatUsageEntry{usage: usage, at: time.Now()}
+	s.mu.Unlock()
+	return usage, nil
+}
+
+func (s *AccountSeatService) plan(ctx context.Context, groupID int64, mode string, extraUserID int64, fresh bool) error {
+	usage, err := s.loadUsage(ctx, groupID, extraUserID, mode, fresh)
+	if err != nil {
+		return err
+	}
+	return s.repo.Update(ctx, groupID, func(state *SeatState) (bool, error) {
+		now := time.Now()
+		changed := false
+		for _, a := range state.Accounts {
+			if capacity := usage.Capacity[a.ID]; capacity > 0 && capacity != a.Capacity {
+				a.Capacity, changed = capacity, true
+			}
+			switch {
+			case a.Active && a.DeadSince != nil:
+				a.DeadSince, changed = nil, true
+			case !a.Active && a.DeadSince == nil:
+				a.DeadSince, changed = &now, true
+			}
+		}
+		return PlanSeats(state, usage, now) || changed, nil
+	})
+}
+
+// seatNewUser 为第一次请求的用户安排名单。
+func (s *AccountSeatService) seatNewUser(ctx context.Context, groupID, userID int64) error {
+	key := strconv.FormatInt(groupID, 10) + ":" + strconv.FormatInt(userID, 10)
+	s.mu.Lock()
+	waiting := time.Since(s.noSeat[key]) < seatRuntimeInterval
+	s.mu.Unlock()
+	if waiting {
+		return nil
+	}
+	_, err, _ := s.flight.Do(key, func() (any, error) {
+		opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), seatOpTimeout)
+		defer cancel()
+		if err := s.plan(opCtx, groupID, SeatModeOn, userID, false); err != nil {
+			return nil, err
+		}
+		if err := s.refresh(opCtx); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		s.noSeat[key] = time.Now()
+		s.mu.Unlock()
+		return nil, nil
+	})
+	return err
+}
+
+type seatStickyAccountKey struct{}
+
+// withSeatStickyAccount 记下本次对话正在使用的账号：平均份额和停接线只拦新对话。
+func withSeatStickyAccount(ctx context.Context, accountID int64) context.Context {
+	if accountID <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, seatStickyAccountKey{}, accountID)
+}
+
+// seatsFor 返回用户的名单；enforced 为 false 表示该分组没有开启固定分号。
+func (s *AccountSeatService) seatsFor(ctx context.Context, groupID int64) (seats []Seat, runtime *SeatRuntime, enforced bool, err error) {
+	if s == nil || groupID <= 0 || IsAvailabilityProbeRequest(ctx) {
+		return nil, nil, false, nil
+	}
+	snap, err := s.current(ctx)
+	if err != nil {
+		return nil, nil, true, fmt.Errorf("load account seats: %w", err)
+	}
+	if snap.modes[groupID] != SeatModeOn {
+		return nil, nil, false, nil
+	}
+	userID, _ := ctx.Value(ctxkey.UserID).(int64)
+	if userID <= 0 {
+		return nil, nil, true, fmt.Errorf("%w: account seats require a user", ErrNoAvailableAccounts)
+	}
+	runtime = snap.groups[groupID]
+	if len(runtime.Seats[userID]) == 0 {
+		if err := s.seatNewUser(ctx, groupID, userID); err != nil {
+			return nil, nil, true, fmt.Errorf("assign account seats: %w", err)
+		}
+		if latest := s.snapshot.Load().groups[groupID]; latest != nil {
+			runtime = latest
+		}
+	}
+	return runtime.Seats[userID], runtime, true, nil
+}
+
+// Filter 只保留用户名单内的账号，并按名单先后改写优先级。
+func (s *AccountSeatService) Filter(ctx context.Context, groupID *int64, accounts []Account) ([]Account, error) {
+	seats, runtime, enforced, err := s.seatsFor(ctx, derefGroupID(groupID))
+	if err != nil {
+		slog.Error("account_seats_filter_failed", "group_id", derefGroupID(groupID), "error", err)
+		return nil, err
+	}
+	if !enforced {
+		return accounts, nil
+	}
+	userID, _ := ctx.Value(ctxkey.UserID).(int64)
+	sticky, _ := ctx.Value(seatStickyAccountKey{}).(int64)
+	out := make([]Account, 0, len(seats))
+	for i := range accounts {
+		for _, seat := range seats {
+			if seat.AccountID != accounts[i].ID {
+				continue
+			}
+			if seat.AccountID != sticky && runtime.Blocked[userID][seat.AccountID] {
+				break
+			}
+			account := accounts[i]
+			account.Priority = seat.Position
+			if a := runtime.Accounts[account.ID]; a != nil && (a.Session >= seatSoftSession || a.Weekly >= seatSoftWeekly) {
+				account.Priority += 1000 // 快到上限的号排到最后，新对话先用其他号
+			}
+			out = append(out, account)
+			break
+		}
+	}
+	return out, nil
+}
+
+// Allows 供不经过账号列表的会话粘住路径检查名单。
+func (s *AccountSeatService) Allows(ctx context.Context, accountID int64) bool {
+	if s == nil {
+		return true
+	}
+	group, ok := ctx.Value(ctxkey.Group).(*Group)
+	if !ok || group == nil {
+		return true
+	}
+	seats, _, enforced, err := s.seatsFor(ctx, group.ID)
+	if err != nil {
+		return false
+	}
+	if !enforced {
+		return true
+	}
+	for _, seat := range seats {
+		if seat.AccountID == accountID {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- 管理端 ----
+
+type SeatUserView struct {
+	ID         int64      `json:"id"`
+	Email      string     `json:"email"`
+	Username   string     `json:"username"`
+	Heavy      bool       `json:"heavy"`
+	Weekly     float64    `json:"weekly_usage"`
+	Satisfied  float64    `json:"satisfaction"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Seats      []Seat     `json:"seats"`
+}
+
+type SeatOverview struct {
+	Group    SeatGroup      `json:"group"`
+	Accounts []*SeatAccount `json:"accounts"`
+	Users    []SeatUserView `json:"users"`
+	Events   []SeatEvent    `json:"events"`
+}
+
+func (s *AccountSeatService) ListGroups(ctx context.Context) ([]SeatGroup, error) {
+	return s.repo.ListGroups(ctx)
+}
+
+func (s *AccountSeatService) group(ctx context.Context, groupID int64) (SeatGroup, error) {
+	groups, err := s.repo.ListGroups(ctx)
+	if err != nil {
+		return SeatGroup{}, err
+	}
+	for _, g := range groups {
+		if g.ID == groupID {
+			return g, nil
+		}
+	}
+	return SeatGroup{}, ErrSeatGroupInvalid
+}
+
+func (s *AccountSeatService) Overview(ctx context.Context, groupID int64) (*SeatOverview, error) {
+	g, err := s.group(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	state, err := s.repo.LoadState(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	out := &SeatOverview{Group: g, Accounts: state.Accounts, Users: []SeatUserView{}, Events: []SeatEvent{}}
+	if g.Mode == SeatModeOff {
+		return out, nil
+	}
+	usage, err := s.loadUsage(ctx, groupID, 0, g.Mode, false)
+	if err != nil {
+		return nil, err
+	}
+	if out.Events, err = s.repo.ListEvents(ctx, groupID, 50); err != nil {
+		return nil, err
+	}
+	p := &seatPlanner{state: state, usage: usage, now: time.Now()}
+	index := map[int64]int{}
+	for _, seat := range state.Seats {
+		i, ok := index[seat.UserID]
+		if !ok {
+			i = len(out.Users)
+			index[seat.UserID] = i
+			view := SeatUserView{ID: seat.UserID, Heavy: len(p.userSeats(seat.UserID, SeatRoleDedicated)) > 0}
+			if d := usage.Users[seat.UserID]; d != nil {
+				view.Email, view.Username, view.Weekly = d.Email, d.Username, d.Week
+				if !d.LastUsed.IsZero() {
+					last := d.LastUsed
+					view.LastUsedAt = &last
+				}
+			}
+			if view.Heavy {
+				view.Satisfied = min(p.satisfaction(seat.UserID), 1)
+			}
+			out.Users = append(out.Users, view)
+		}
+		out.Users[i].Seats = append(out.Users[i].Seats, *seat)
+	}
+	return out, nil
+}
+
+func (s *AccountSeatService) SetMode(ctx context.Context, groupID int64, mode string) error {
+	if mode != SeatModeOff && mode != SeatModePreview && mode != SeatModeOn {
+		return ErrSeatInvalid
+	}
+	if _, err := s.group(ctx, groupID); err != nil {
+		return err
+	}
+	if mode != SeatModeOff {
+		// 先算好名单再切换，避免开启瞬间没有名单。
+		if err := s.plan(ctx, groupID, mode, 0, true); err != nil {
+			return err
+		}
+	}
+	if err := s.repo.SetMode(ctx, groupID, mode); err != nil {
+		return err
+	}
+	return s.reload(ctx)
+}
+
+// Replan 立即按规则重算一次。
+func (s *AccountSeatService) Replan(ctx context.Context, groupID int64) error {
+	g, err := s.group(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	if g.Mode == SeatModeOff {
+		return ErrSeatInvalid
+	}
+	if err := s.plan(ctx, groupID, g.Mode, 0, true); err != nil {
+		return err
+	}
+	return s.reload(ctx)
+}
+
+func (s *AccountSeatService) edit(ctx context.Context, groupID int64, fn func(*SeatState) error) error {
+	g, err := s.group(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	if g.Mode == SeatModeOff {
+		return ErrSeatInvalid
+	}
+	if err := s.repo.Update(ctx, groupID, func(state *SeatState) (bool, error) {
+		if err := fn(state); err != nil {
+			return false, err
+		}
+		(&seatPlanner{state: state}).renumber()
+		return true, nil
+	}); err != nil {
+		return err
+	}
+	return s.Replan(ctx, groupID)
+}
+
+// AssignSeat 手动指定：用户固定使用这个账号，自动规则不再移除。空闲号会变成专用号。
+func (s *AccountSeatService) AssignSeat(ctx context.Context, groupID, userID, accountID int64) error {
+	if userID <= 0 || accountID <= 0 {
+		return ErrSeatInvalid
+	}
+	return s.edit(ctx, groupID, func(state *SeatState) error {
+		p := &seatPlanner{state: state, now: time.Now()}
+		a := p.account(accountID)
+		if a == nil || !a.Active {
+			return ErrSeatInvalid
+		}
+		if a.Role == SeatRoleIdle {
+			a.Role = SeatRoleDedicated
+		}
+		p.add(userID, accountID, "manual_add")
+		for _, seat := range state.Seats {
+			if seat.UserID == userID && seat.AccountID == accountID {
+				seat.Locked = true
+			}
+		}
+		if a.Role == SeatRoleDedicated {
+			p.leaveShared(userID)
+		}
+		return nil
+	})
+}
+
+func (s *AccountSeatService) RemoveSeat(ctx context.Context, groupID, userID, accountID int64) error {
+	return s.edit(ctx, groupID, func(state *SeatState) error {
+		p := &seatPlanner{state: state, now: time.Now()}
+		p.remove(func(seat *Seat) bool { return seat.UserID == userID && seat.AccountID == accountID }, "manual_remove")
+		return nil
+	})
+}
+
+func (s *AccountSeatService) SetSeatLocked(ctx context.Context, groupID, userID, accountID int64, locked bool) error {
+	return s.edit(ctx, groupID, func(state *SeatState) error {
+		for _, seat := range state.Seats {
+			if seat.UserID == userID && seat.AccountID == accountID {
+				seat.Locked = locked
+				return nil
+			}
+		}
+		return ErrSeatInvalid
+	})
+}
+
+// UpdateSeatAccount 手动改账号类型或锁定。改类型时清掉原有未锁定的名单，由规则重新安排。
+func (s *AccountSeatService) UpdateSeatAccount(ctx context.Context, groupID, accountID int64, role string, locked bool) error {
+	if role != SeatRoleIdle && role != SeatRoleShared && role != SeatRoleDedicated {
+		return ErrSeatInvalid
+	}
+	return s.edit(ctx, groupID, func(state *SeatState) error {
+		p := &seatPlanner{state: state, now: time.Now()}
+		a := p.account(accountID)
+		if a == nil {
+			return ErrSeatInvalid
+		}
+		if a.Role != role {
+			p.remove(func(seat *Seat) bool { return seat.AccountID == accountID && !seat.Locked }, "manual_remove")
+			a.Role = role
+			p.log("manual_role", 0, accountID)
+		}
+		a.Locked = locked
+		return nil
+	})
+}

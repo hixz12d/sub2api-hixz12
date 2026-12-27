@@ -37,6 +37,7 @@ import adminComplianceAPI from './compliance'
 import auditAPI from './audit'
 import pluginsAPI from './plugins'
 import resetCardsAPI from './resetCards'
+import accountSeatsAPI from './accountSeats'
 
 /**
  * Unified admin API object for convenient access
@@ -75,7 +76,8 @@ export const adminAPI = {
   compliance: adminComplianceAPI,
   audit: auditAPI,
   plugins: pluginsAPI,
-  resetCards: resetCardsAPI
+  resetCards: resetCardsAPI,
+  accountSeats: accountSeatsAPI
 }
 
 export {
@@ -112,7 +114,8 @@ export {
   adminComplianceAPI,
   auditAPI,
   pluginsAPI,
-  resetCardsAPI
+  resetCardsAPI,
+  accountSeatsAPI
 }
 
 export default adminAPI
@@ -130,3 +133,13 @@ export type {
   PluginUISession,
   PluginTestResult
 } from './plugins'
+export type {
+  SeatMode,
+  SeatAccountRole,
+  SeatGroup,
+  SeatAccount,
+  Seat,
+  SeatEvent,
+  SeatUserView,
+  SeatOverview
+} from './accountSeats'

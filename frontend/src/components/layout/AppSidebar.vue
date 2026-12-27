@@ -519,6 +519,10 @@ const MCPIcon = {
   render: () => h(Icon, { name: 'mcp' })
 }
 
+const AccountSeatsIcon = {
+  render: () => h(Icon, { name: 'link' })
+}
+
 const BellIcon = {
   render: () =>
     h(
@@ -848,6 +852,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
     { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
     { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
+    { path: '/admin/account-seats', label: t('accountSeats.navTitle'), icon: AccountSeatsIcon },
     {
       path: '/admin/security-audit',
       label: t('nav.securityAudit'),

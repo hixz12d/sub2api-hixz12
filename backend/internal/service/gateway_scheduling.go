@@ -369,6 +369,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		logger.LegacyPrintf("service.gateway", "[ModelRoutingDebug] load-aware enabled: group_id=%v model=%s session=%s platform=%s", derefGroupID(groupID), requestedModel, shortSessionHash(sessionHash), platform)
 	}
 
+	ctx = withSeatStickyAccount(ctx, stickyAccountID)
 	accounts, useMixed, err := s.listSchedulableAccounts(ctx, groupID, platform, hasForcePlatform)
 	if err != nil {
 		return nil, err
@@ -1284,6 +1285,15 @@ func (s *GatewayService) resolvePlatform(ctx context.Context, groupID *int64, gr
 }
 
 func (s *GatewayService) listSchedulableAccounts(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) ([]Account, bool, error) {
+	accounts, useMixed, err := s.listGroupSchedulableAccounts(ctx, groupID, platform, hasForcePlatform)
+	if err != nil || s.accountSeats == nil {
+		return accounts, useMixed, err
+	}
+	accounts, err = s.accountSeats.Filter(ctx, groupID, accounts)
+	return accounts, useMixed, err
+}
+
+func (s *GatewayService) listGroupSchedulableAccounts(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) ([]Account, bool, error) {
 	// composite account_pool：跨候选平台逐平台查询合并去重（镜像 OpenAI 族
 	// listSchedulableAccountsForCompositePool）。池请求不走 composite 哨兵平台的
 	// snapshot/repo 查询（该桶不存在）；池请求不做混合调度展开，候选平台各自的

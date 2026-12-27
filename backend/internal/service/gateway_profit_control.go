@@ -103,7 +103,8 @@ func profitControlVetoLatest(ctx context.Context, selected *Account, snapshot *S
 
 func (s *GatewayService) isGatewayAccountProfitEligible(ctx context.Context, account *Account) bool {
 	vetoed, _ := openAIProfitControlVetoReason(ctx, account)
-	return !vetoed
+	// 会话粘住路径不经过账号列表，固定分号的名单在这里一并检查。
+	return !vetoed && (account == nil || s == nil || s.accountSeats.Allows(ctx, account.ID))
 }
 
 func gatewayProfitControlGateActive(ctx context.Context) bool {

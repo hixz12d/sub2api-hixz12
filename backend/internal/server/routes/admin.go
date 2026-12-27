@@ -61,6 +61,19 @@ func RegisterAdminRoutes(
 			messages.POST("/:id/read", h.UserMessage.AdminRead)
 		}
 
+		// 固定分号
+		seats := admin.Group("/account-seats")
+		{
+			seats.GET("", h.AccountSeat.Groups)
+			seats.GET("/:id", h.AccountSeat.Overview)
+			seats.PUT("/:id/mode", h.AccountSeat.SetMode)
+			seats.POST("/:id/replan", h.AccountSeat.Replan)
+			seats.POST("/:id/seats", h.AccountSeat.Assign)
+			seats.POST("/:id/seats/remove", h.AccountSeat.Remove)
+			seats.POST("/:id/seats/lock", h.AccountSeat.LockSeat)
+			seats.POST("/:id/accounts", h.AccountSeat.UpdateAccount)
+		}
+
 		// OpenAI OAuth
 		registerOpenAIOAuthRoutes(admin, h)
 
