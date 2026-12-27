@@ -546,9 +546,6 @@ func (s *AccountSeatService) AssignSeat(ctx context.Context, groupID, userID, ac
 				seat.Locked = true
 			}
 		}
-		if a.Role == SeatRoleDedicated {
-			p.leaveShared(userID)
-		}
 		return nil
 	})
 }

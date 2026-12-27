@@ -100,12 +100,19 @@ type seatPlanner struct {
 	usage   *SeatUsage
 	now     time.Time
 	seeding bool
+	// onShared 是本轮开始时在合用号上，或本轮刚成为大用户的用户。
+	onShared map[int64]bool
 }
 
 // PlanSeats 按规则调整名单，返回是否有变化。
 func PlanSeats(state *SeatState, usage *SeatUsage, now time.Time) bool {
-	p := &seatPlanner{state: state, usage: usage, now: now, seeding: len(state.Seats) == 0}
+	p := &seatPlanner{state: state, usage: usage, now: now, seeding: len(state.Seats) == 0, onShared: map[int64]bool{}}
 	before := len(state.Events)
+	for _, s := range state.Seats {
+		if a := p.account(s.AccountID); a != nil && a.Role == SeatRoleShared {
+			p.onShared[s.UserID] = true
+		}
+	}
 	p.dropGone()
 	p.releaseUnused()
 	heavy, light := p.splitUsers()
@@ -114,7 +121,7 @@ func PlanSeats(state *SeatState, usage *SeatUsage, now time.Time) bool {
 	p.splitCoTenants()
 	p.ensureSecondShared(light)
 	p.boostHeavy(heavy)
-	p.seatLightUsers(light)
+	p.seatLightUsers(append(light, p.leaveShared(heavy)...))
 	p.renumber()
 	return len(state.Events) > before
 }
@@ -130,6 +137,22 @@ func (a *SeatAccount) confirmedDead(now time.Time) bool {
 // usable 表示账号现在能接请求，或几小时内就会恢复。
 func (a *SeatAccount) usable(now time.Time) bool {
 	return a.Active && a.Schedulable && (a.LimitedTill == nil || a.LimitedTill.Sub(now) < seatLongLimit)
+}
+
+// ready 表示账号现在就能接请求。换号时用它判断，避免把用户换到正在限额的号上。
+func (a *SeatAccount) ready(now time.Time) bool {
+	return a.Active && a.Schedulable && (a.LimitedTill == nil || !a.LimitedTill.After(now))
+}
+
+// readiness 用于挑号排序：现在能用 > 几小时内恢复 > 长期限额或停用。
+func (a *SeatAccount) readiness(now time.Time) int {
+	switch {
+	case a.ready(now):
+		return 2
+	case a.usable(now):
+		return 1
+	}
+	return 0
 }
 
 func (a *SeatAccount) capacity() float64 {
@@ -323,10 +346,10 @@ func (p *seatPlanner) affinityTo(accountID int64, userID int64) float64 {
 
 // takeIdle 取一个空闲号。优先现在能用的，其次是这个用户（userID 为 0 时为普通用户）正在用的，
 // 再按容量：专用号先给大的，合用号先给小的。
-func (p *seatPlanner) takeIdle(userID int64, onlyUsable bool) *SeatAccount {
+func (p *seatPlanner) takeIdle(userID int64, onlyReady bool) *SeatAccount {
 	var candidates []*SeatAccount
 	for _, a := range p.byRole(SeatRoleIdle) {
-		if a.Active && !a.Locked && (!onlyUsable || a.usable(p.now)) {
+		if a.Active && !a.Locked && (!onlyReady || a.ready(p.now)) {
 			candidates = append(candidates, a)
 		}
 	}
@@ -335,8 +358,8 @@ func (p *seatPlanner) takeIdle(userID int64, onlyUsable bool) *SeatAccount {
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
 		a, b := candidates[i], candidates[j]
-		if au, bu := a.usable(p.now), b.usable(p.now); au != bu {
-			return au
+		if ar, br := a.readiness(p.now), b.readiness(p.now); ar != br {
+			return ar > br
 		}
 		if aa, ba := p.affinityTo(a.ID, userID), p.affinityTo(b.ID, userID); aa != ba {
 			return aa > ba
@@ -350,8 +373,8 @@ func (p *seatPlanner) takeIdle(userID int64, onlyUsable bool) *SeatAccount {
 }
 
 // takeExtra 从号最多的大用户那里永久转走最后一个号。对方至少留一个号；
-// 对方原本有能用的号时，转走后也必须还有。
-func (p *seatPlanner) takeExtra(exceptUser int64, onlyUsable bool) *SeatAccount {
+// 对方现在有能用的号时，转走后也必须还有。
+func (p *seatPlanner) takeExtra(exceptUser int64, onlyReady bool) *SeatAccount {
 	var best *Seat
 	bestCount, bestSatisfaction := 0, 0.0
 	for _, userID := range p.dedicatedUsers() {
@@ -364,16 +387,16 @@ func (p *seatPlanner) takeExtra(exceptUser int64, onlyUsable bool) *SeatAccount 
 		}
 		for i := len(seats) - 1; i >= 0; i-- {
 			a := p.account(seats[i].AccountID)
-			if seats[i].Locked || a.Locked || !a.Active || (onlyUsable && !a.usable(p.now)) || len(p.accountSeats(a.ID)) != 1 {
+			if seats[i].Locked || a.Locked || !a.Active || (onlyReady && !a.ready(p.now)) || len(p.accountSeats(a.ID)) != 1 {
 				continue
 			}
-			otherUsable := false
+			otherReady := false
 			for j, other := range seats {
-				if j != i && p.account(other.AccountID).usable(p.now) {
-					otherUsable = true
+				if j != i && p.account(other.AccountID).ready(p.now) {
+					otherReady = true
 				}
 			}
-			if a.usable(p.now) && !otherUsable {
+			if a.ready(p.now) && !otherReady {
 				continue
 			}
 			satisfaction := p.satisfaction(userID)
@@ -501,14 +524,32 @@ func (p *seatPlanner) toDedicated(a *SeatAccount, userID int64, action string) {
 	p.add(userID, a.ID, action)
 }
 
-func (p *seatPlanner) leaveShared(userID int64) {
-	p.remove(func(s *Seat) bool {
-		a := p.account(s.AccountID)
-		return s.UserID == userID && !s.Locked && a != nil && a.Role == SeatRoleShared
-	}, "left_shared")
+// leaveShared 让有专用号可用的大用户离开合用号，返回专用号都在限额、还要留在合用号上的大用户。
+// 已经离开过合用号的大用户，之后专用号用满也不再回来。
+func (p *seatPlanner) leaveShared(heavy []int64) []int64 {
+	var waiting []int64
+	for _, userID := range heavy {
+		if !p.onShared[userID] {
+			continue
+		}
+		ready := false
+		for _, s := range p.userSeats(userID, SeatRoleDedicated) {
+			ready = ready || p.account(s.AccountID).ready(p.now)
+		}
+		if !ready {
+			waiting = append(waiting, userID)
+			continue
+		}
+		p.remove(func(s *Seat) bool {
+			a := p.account(s.AccountID)
+			return s.UserID == userID && !s.Locked && a != nil && a.Role == SeatRoleShared
+		}, "left_shared")
+	}
+	return waiting
 }
 
 // ensureHeavySeats 让每个大用户至少有一个专用号；不够时固定与其他大用户合用。
+// 分到的号还在限额时，用户先继续用合用号，等专用号能用了再离开。
 func (p *seatPlanner) ensureHeavySeats(heavy []int64) {
 	// 正在用某个空闲号的大用户先入座，避免他的号被别人领走。
 	ordered := append([]int64(nil), heavy...)
@@ -529,6 +570,7 @@ func (p *seatPlanner) ensureHeavySeats(heavy []int64) {
 			}
 			continue
 		}
+		p.onShared[userID] = true
 		a := p.takeIdle(userID, false)
 		if a == nil {
 			a = p.takeExtra(userID, false)
@@ -538,12 +580,10 @@ func (p *seatPlanner) ensureHeavySeats(heavy []int64) {
 		}
 		if a != nil {
 			p.toDedicated(a, userID, "dedicated")
-			p.leaveShared(userID)
 			continue
 		}
 		if a = p.lightestDedicated(userID); a != nil {
 			p.add(userID, a.ID, "co_tenant")
-			p.leaveShared(userID)
 			continue
 		}
 		// 只有一个号时所有人合用。
@@ -568,28 +608,26 @@ func (p *seatPlanner) lightestDedicated(userID int64) *SeatAccount {
 		if a.Locked || !a.Active {
 			continue
 		}
-		if best == nil || (a.usable(p.now) && !best.usable(p.now)) ||
-			(a.usable(p.now) == best.usable(p.now) && p.load(a.ID, p.demand(userID)) < p.load(best.ID, p.demand(userID))) {
+		if best == nil || a.readiness(p.now) > best.readiness(p.now) ||
+			(a.readiness(p.now) == best.readiness(p.now) && p.load(a.ID, p.demand(userID)) < p.load(best.ID, p.demand(userID))) {
 			best = a
 		}
 	}
 	return best
 }
 
-// releaseShared 让出一个合用号，保留的合用号里必须有能用的；原用户由后续步骤重新安排。
+// releaseShared 让出一个合用号，保留的合用号里必须有现在能用的；原用户由后续步骤重新安排。
 func (p *seatPlanner) releaseShared(shared []*SeatAccount) *SeatAccount {
 	var pick *SeatAccount
 	for _, a := range shared {
 		if a.Locked || !a.Active || p.anyLocked(a.ID) {
 			continue
 		}
-		rest := make([]*SeatAccount, 0, len(shared))
+		restReady := false
 		for _, other := range shared {
-			if other != a {
-				rest = append(rest, other)
-			}
+			restReady = restReady || (other != a && other.ready(p.now))
 		}
-		if !p.hasUsable(rest) {
+		if !restReady {
 			continue
 		}
 		if pick == nil || len(p.accountSeats(a.ID)) < len(p.accountSeats(pick.ID)) {
@@ -603,12 +641,13 @@ func (p *seatPlanner) releaseShared(shared []*SeatAccount) *SeatAccount {
 	return pick
 }
 
-// splitCoTenants 有号时把合用的大用户分开，负担最重的号先拆。
+// splitCoTenants 有号时把合用的大用户分开，负担最重的号先拆。合用的号现在能用时，只换到同样能用的号。
 func (p *seatPlanner) splitCoTenants() {
+	skipped := map[int64]bool{}
 	for {
 		var crowded *SeatAccount
 		for _, a := range p.byRole(SeatRoleDedicated) {
-			if a.Locked || len(p.accountSeats(a.ID)) < 2 {
+			if a.Locked || skipped[a.ID] || len(p.accountSeats(a.ID)) < 2 {
 				continue
 			}
 			if crowded == nil || p.load(a.ID, 0) > p.load(crowded.ID, 0) {
@@ -625,14 +664,17 @@ func (p *seatPlanner) splitCoTenants() {
 			}
 		}
 		if move == nil {
-			return
+			skipped[crowded.ID] = true
+			continue
 		}
-		a := p.takeIdle(move.UserID, false)
+		onlyReady := crowded.ready(p.now)
+		a := p.takeIdle(move.UserID, onlyReady)
 		if a == nil {
-			a = p.takeExtra(move.UserID, false)
+			a = p.takeExtra(move.UserID, onlyReady)
 		}
 		if a == nil {
-			return
+			skipped[crowded.ID] = true
+			continue
 		}
 		p.toDedicated(a, move.UserID, "split")
 		p.remove(func(s *Seat) bool { return s == move }, "split_from")
@@ -781,8 +823,8 @@ func (p *seatPlanner) pickShared(shared []*SeatAccount, userID int64, have []*Se
 	}
 	var best *SeatAccount
 	better := func(a, b *SeatAccount) bool {
-		if au, bu := a.usable(p.now), b.usable(p.now); au != bu {
-			return au
+		if ar, br := a.readiness(p.now), b.readiness(p.now); ar != br {
+			return ar > br
 		}
 		af, bf := len(p.accountSeats(a.ID)) >= seatMaxUsersPerShared, len(p.accountSeats(b.ID)) >= seatMaxUsersPerShared
 		if af != bf {
