@@ -25,7 +25,23 @@
           </h2>
 
           <div class="px-5 pt-4">
-            <ResetCardTile :card="current" :result="result" :nothing="nothing" />
+            <ResetCardTile :key="current.id" :card="current" :result="result" :nothing="nothing" />
+            <template v-if="!result">
+              <p v-if="betterCard" class="mt-3 text-sm text-ink">
+                {{ t('resetCards.popup.betterCard', { amount: formatResetMoney(betterCard.estimate?.amount) }) }}
+                <button
+                  type="button"
+                  class="ml-1 font-medium text-money-text underline-offset-2 hover:underline"
+                  :disabled="busy"
+                  @click="switchTo(betterCard)"
+                >
+                  {{ t('resetCards.popup.switchCard') }}
+                </button>
+              </p>
+              <p class="mt-3 text-[13px] text-ink-3">
+                {{ nothing ? t('resetCards.popup.noteNothing') : t('resetCards.popup.noteSettle') }}
+              </p>
+            </template>
             <p v-if="moreCount > 0 && !result" class="mt-3 text-[13px] text-ink-3">
               {{ t('resetCards.popup.moreCards', { n: moreCount }) }}
               <router-link
@@ -75,7 +91,13 @@ import ResetCardTile from './ResetCardTile.vue'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useAnnouncementStore } from '@/stores/announcements'
-import { resetCardErrorReason, useResetCardsStore } from '@/stores/resetCards'
+import {
+  compareUnusedResetCards,
+  formatResetMoney,
+  resetCardErrorReason,
+  resetCardsOverlap,
+  useResetCardsStore
+} from '@/stores/resetCards'
 import type { ResetCard, ResetCardUseResponse } from '@/types/resetCard'
 
 const props = withDefaults(
@@ -123,6 +145,34 @@ const title = computed(() => {
   const total = moreCount.value + 1
   return total > 1 ? t('resetCards.popup.titleMany', { n: total }) : t('resetCards.popup.titleOne')
 })
+
+// 同分组里现在能返更多的另一张卡：同一笔消费只返一次，先用哪张会影响拿到多少
+const betterCard = computed<ResetCard | null>(() => {
+  const card = current.value
+  if (!card || result.value) return null
+  const amount = card.estimate?.amount ?? 0
+  const better = store.cards
+    .filter(
+      (other) =>
+        other.id !== card.id &&
+        other.status === 'unused' &&
+        (other.estimate?.amount ?? 0) >= amount + 0.01 &&
+        resetCardsOverlap(other, card)
+    )
+    .sort(compareUnusedResetCards)
+  return better[0] ?? null
+})
+
+// 在弹窗里换成另一张卡，不关闭弹窗
+function switchTo(card: ResetCard) {
+  if (busy.value || result.value) return
+  current.value = snapshot(card)
+  nothingFromServer.value = false
+  // 自动弹窗换到旧卡后，"另外 N 张"按全部可用卡算
+  if (!manual.value) moreCount.value = Math.max(0, store.unusedCount - 1)
+  void nextTick(focusAction)
+  void refreshEstimate(card.id)
+}
 
 function snapshot(card: ResetCard): ResetCard {
   return {

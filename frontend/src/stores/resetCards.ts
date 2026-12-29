@@ -76,6 +76,18 @@ export function resetCardErrorReason(err: unknown): ResetCardErrorReason | strin
   return undefined
 }
 
+/** 两张卡有共同的适用分组。同一笔消费只返一次：用掉其中一张，另一张在共同分组里只能算之后的新消费 */
+export function resetCardsOverlap(a: ResetCard, b: ResetCard): boolean {
+  return a.groups.some((group) => b.groups.some((other) => other.id === group.id))
+}
+
+/** 可用的卡排序：预计返还多的在前，一样多时先到期的在前 */
+export function compareUnusedResetCards(a: ResetCard, b: ResetCard): number {
+  const byAmount = (b.estimate?.amount ?? 0) - (a.estimate?.amount ?? 0)
+  if (byAmount !== 0) return byAmount
+  return new Date(a.expires_at).getTime() - new Date(b.expires_at).getTime()
+}
+
 export const useResetCardsStore = defineStore('resetCards', () => {
   const appStore = useAppStore()
   const authStore = useAuthStore()
@@ -110,6 +122,23 @@ export const useResetCardsStore = defineStore('resetCards', () => {
     }
     return earliest
   })
+
+  /** 现在真正能拿到返还的卡：适用分组有重叠的只留返得最多的一张，各张的预估不能直接相加 */
+  const refundableCards = computed<ResetCard[]>(() => {
+    const picked: ResetCard[] = []
+    const candidates = cards.value
+      .filter((card) => card.status === 'unused' && (card.estimate?.amount ?? 0) > 0)
+      .sort(compareUnusedResetCards)
+    for (const card of candidates) {
+      if (!picked.some((other) => resetCardsOverlap(other, card))) picked.push(card)
+    }
+    return picked
+  })
+
+  /** 现在用卡总共能拿到的返还 */
+  const refundableAmount = computed(() =>
+    refundableCards.value.reduce((sum, card) => sum + (card.estimate?.amount ?? 0), 0)
+  )
 
   // Actions
   async function fetch(force = false): Promise<void> {
@@ -197,6 +226,8 @@ export const useResetCardsStore = defineStore('resetCards', () => {
     // Getters
     enabled,
     limitedEarliestExpiresAt,
+    refundableCards,
+    refundableAmount,
     // Actions
     fetch,
     preview,

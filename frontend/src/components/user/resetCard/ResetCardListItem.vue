@@ -18,7 +18,8 @@
       <button
         v-if="card.status === 'unused'"
         type="button"
-        class="btn btn-primary btn-sm h-8 min-w-[64px]"
+        class="btn btn-sm h-8 min-w-[64px]"
+        :class="refundable ? 'btn-primary' : 'btn-secondary'"
         @click="emit('use', card)"
       >
         {{ t('resetCards.list.use') }}
@@ -28,12 +29,21 @@
     <!-- 金额与明细 -->
     <div class="col-span-2 grid min-w-0 gap-1 sm:order-2 sm:col-span-1">
       <div class="flex flex-wrap items-baseline gap-x-2">
-        <template v-if="card.status === 'unused'">
-          <span class="text-[13px] text-ink-3">{{ t('resetCards.list.estimate') }}</span>
-          <span class="text-xl font-light leading-tight tracking-[-0.02em] tabular-nums text-money-text">
-            {{ formatResetMoney(card.estimate?.amount ?? 0) }}
+        <!-- 不是首选的卡：金额换说法、去掉绿色，避免和首选那张相加 -->
+        <template v-if="card.status === 'unused' && estimateAmount > 0">
+          <span class="text-[13px] text-ink-3">
+            {{ refundable ? t('resetCards.list.estimate') : t('resetCards.list.estimateAlone') }}
+          </span>
+          <span
+            class="text-xl font-light leading-tight tracking-[-0.02em] tabular-nums"
+            :class="refundable ? 'text-money-text' : 'text-ink-2'"
+          >
+            {{ formatResetMoney(estimateAmount) }}
           </span>
         </template>
+        <span v-else-if="card.status === 'unused'" class="text-[15px] text-ink-3">
+          {{ t('resetCards.list.waitingSpend') }}
+        </span>
         <template v-else-if="card.status === 'used'">
           <span class="text-[13px] text-ink-3">{{ t('resetCards.list.refunded') }}</span>
           <span class="text-xl font-light leading-tight tracking-[-0.02em] tabular-nums text-ink">
@@ -95,10 +105,16 @@ import {
 } from '@/stores/resetCards'
 import type { ResetCard } from '@/types/resetCard'
 
-const props = defineProps<{ card: ResetCard }>()
+const props = defineProps<{
+  card: ResetCard
+  /** 现在用这张能拿到返还，且同分组里没有返得更多的卡 */
+  refundable?: boolean
+}>()
 const emit = defineEmits<{ use: [card: ResetCard] }>()
 
 const { t, locale } = useI18n()
+
+const estimateAmount = computed(() => props.card.estimate?.amount ?? 0)
 
 type IconName = 'check' | 'x' | 'ban'
 

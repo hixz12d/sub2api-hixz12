@@ -10,6 +10,18 @@
       </span>
     </div>
 
+    <!-- 现在用卡总共能返多少：同分组的几张卡不能相加，先在这里说清楚 -->
+    <p v-if="store.loaded && store.unusedCount > 0" class="m-0 mb-3 max-w-[60ch] text-sm text-ink-2">
+      <template v-if="store.refundableAmount > 0">
+        {{ t('resetCards.list.refundableNow') }}
+        <span class="font-semibold tabular-nums text-money-text">{{ formatResetMoney(store.refundableAmount) }}</span>
+        <span v-if="store.unusedCount > store.refundableCards.length" class="block text-[13px] text-ink-3">
+          {{ t('resetCards.list.refundOnce') }}
+        </span>
+      </template>
+      <template v-else>{{ t('resetCards.list.nothingNow') }}</template>
+    </p>
+
     <!-- 首次加载 -->
     <ul v-if="!store.loaded && !store.error" class="m-0 grid list-none gap-1 p-0" aria-busy="true">
       <li v-for="n in 3" :key="n" class="h-[76px] animate-pulse bg-surface-tile"></li>
@@ -33,7 +45,13 @@
     </div>
 
     <ul v-else class="m-0 grid list-none gap-1 p-0">
-      <ResetCardListItem v-for="card in sortedCards" :key="card.id" :card="card" @use="activeCardId = $event.id" />
+      <ResetCardListItem
+        v-for="card in sortedCards"
+        :key="card.id"
+        :card="card"
+        :refundable="refundableIds.has(card.id)"
+        @use="activeCardId = $event.id"
+      />
     </ul>
 
     <ResetCardPopup :card-id="activeCardId" @close="onPopupClose" />
@@ -46,7 +64,7 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import ResetCardListItem from '@/components/user/resetCard/ResetCardListItem.vue'
 import ResetCardPopup from '@/components/user/resetCard/ResetCardPopup.vue'
-import { useResetCardsStore } from '@/stores/resetCards'
+import { compareUnusedResetCards, formatResetMoney, useResetCardsStore } from '@/stores/resetCards'
 import type { ResetCard, ResetCardStatus } from '@/types/resetCard'
 
 const { t } = useI18n()
@@ -70,12 +88,14 @@ function time(iso: string | null | undefined): number {
   return Number.isFinite(v) ? v : 0
 }
 
-// 可用的在上，按到期时间从近到远；然后是已使用、已过期、已作废（组内按最近发生的在前）
+const refundableIds = computed(() => new Set(store.refundableCards.map((card) => card.id)))
+
+// 可用的在上，预计返还多的在前；然后是已使用、已过期、已作废（组内按最近发生的在前）
 const sortedCards = computed<ResetCard[]>(() =>
   [...store.cards].sort((a, b) => {
     const byStatus = STATUS_ORDER[a.status] - STATUS_ORDER[b.status]
     if (byStatus !== 0) return byStatus
-    if (a.status === 'unused') return time(a.expires_at) - time(b.expires_at)
+    if (a.status === 'unused') return compareUnusedResetCards(a, b)
     if (a.status === 'used') return time(b.used_at) - time(a.used_at)
     if (a.status === 'expired') return time(b.expires_at) - time(a.expires_at)
     return time(b.created_at) - time(a.created_at)
