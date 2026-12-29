@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -27,11 +30,15 @@ const (
 	seatPlanInterval    = time.Minute
 	seatUsageTTL        = 10 * time.Minute
 	seatOpTimeout       = 20 * time.Second
+	seatHealthInterval  = 5 * time.Minute
+	seatFullLogInterval = 6 * time.Hour
 )
 
 var (
 	ErrSeatGroupInvalid = infraerrors.BadRequest("ACCOUNT_SEAT_GROUP_INVALID", "group does not support account seats")
 	ErrSeatInvalid      = infraerrors.BadRequest("ACCOUNT_SEAT_INVALID", "invalid account seat operation")
+	// ErrAccountSeatsFull 表示合用号都已见满人数上限，也没有空闲号，不再接新用户。
+	ErrAccountSeatsFull = errors.New("account seats are full")
 )
 
 type SeatGroup struct {
@@ -72,23 +79,27 @@ type seatUsageEntry struct {
 
 type AccountSeatService struct {
 	repo     AccountSeatRepository
+	gateway  *GatewayService
 	snapshot atomic.Pointer[seatSnapshot]
 	flight   singleflight.Group
 
 	mu     sync.Mutex
 	usage  map[int64]seatUsageEntry
 	noSeat map[string]time.Time
+	full   map[string]time.Time
 }
 
 func NewAccountSeatService(repo AccountSeatRepository) *AccountSeatService {
-	return &AccountSeatService{repo: repo, usage: map[int64]seatUsageEntry{}, noSeat: map[string]time.Time{}}
+	return &AccountSeatService{repo: repo, usage: map[int64]seatUsageEntry{}, noSeat: map[string]time.Time{}, full: map[string]time.Time{}}
 }
 
 // ProvideAccountSeatService 创建固定分号服务，接入 Claude 选号并启动后台任务。
 func ProvideAccountSeatService(repo AccountSeatRepository, gateway *GatewayService) *AccountSeatService {
 	s := NewAccountSeatService(repo)
 	gateway.accountSeats = s
+	s.gateway = gateway
 	go s.run()
+	go s.runHealth()
 	return s
 }
 
@@ -106,6 +117,69 @@ func (s *AccountSeatService) run() {
 			s.safely("plan", s.planAll)
 		}
 	}
+}
+
+func (s *AccountSeatService) runHealth() {
+	tick := time.NewTicker(seatHealthInterval)
+	defer tick.Stop()
+	for range tick.C {
+		s.safely("health", s.checkDisabled)
+	}
+}
+
+var seatHealthClient = &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{}}
+
+// checkDisabled 主动读 CRelay 账号的健康页，已被停用的立刻标成错误。
+// 限额中的账号没有请求，不查的话要等恢复后有用户撞上才会发现。
+func (s *AccountSeatService) checkDisabled(ctx context.Context) error {
+	snap := s.snapshot.Load()
+	if snap == nil {
+		return nil
+	}
+	var failed error
+	for groupID := range snap.groups {
+		accounts, err := s.gateway.accountRepo.ListByGroup(ctx, groupID)
+		if err != nil {
+			return err
+		}
+		for i := range accounts {
+			base := cRelayBaseURL(&accounts[i])
+			if base == "" {
+				continue
+			}
+			disabled, err := cRelayAccountDisabled(ctx, base)
+			if err != nil {
+				failed = errors.Join(failed, fmt.Errorf("account %d: %w", accounts[i].ID, err))
+				continue
+			}
+			if disabled {
+				s.gateway.rateLimitService.handleAuthError(ctx, &accounts[i], "健康检查：CRelay 账号已被停用（上游报告组织被封/停用），需要人工处理后重启服务")
+			}
+		}
+	}
+	return failed
+}
+
+func cRelayAccountDisabled(ctx context.Context, base string) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/health", nil)
+	if err != nil {
+		return false, err
+	}
+	resp, err := seatHealthClient.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("health status %d", resp.StatusCode)
+	}
+	var health struct {
+		Disabled bool `json:"account_disabled"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&health); err != nil {
+		return false, err
+	}
+	return health.Disabled, nil
 }
 
 func (s *AccountSeatService) safely(name string, fn func(context.Context) error) {
@@ -265,13 +339,39 @@ func (s *AccountSeatService) plan(ctx context.Context, groupID int64, mode strin
 				a.DeadSince, changed = &now, true
 			}
 		}
-		return PlanSeats(state, usage, now) || changed, nil
+		changed = PlanSeats(state, usage, now, extraUserID) || changed
+		return s.logFull(state, groupID, extraUserID, now) || changed, nil
 	})
 }
 
-// seatNewUser 为第一次请求的用户安排名单。
+// logFull 在用户没分到号时留一条变更记录，方便管理员知道该加号了；同一用户几小时内只记一次。
+func (s *AccountSeatService) logFull(state *SeatState, groupID, userID int64, now time.Time) bool {
+	if userID <= 0 {
+		return false
+	}
+	for _, seat := range state.Seats {
+		if seat.UserID == userID {
+			return false
+		}
+	}
+	key := seatUserKey(groupID, userID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if now.Sub(s.full[key]) < seatFullLogInterval {
+		return false
+	}
+	s.full[key] = now
+	state.Events = append(state.Events, SeatEvent{UserID: userID, Action: "full", CreatedAt: now})
+	return true
+}
+
+func seatUserKey(groupID, userID int64) string {
+	return strconv.FormatInt(groupID, 10) + ":" + strconv.FormatInt(userID, 10)
+}
+
+// seatNewUser 为没有号、或名单里的号都长期限额的用户安排名单。
 func (s *AccountSeatService) seatNewUser(ctx context.Context, groupID, userID int64) error {
-	key := strconv.FormatInt(groupID, 10) + ":" + strconv.FormatInt(userID, 10)
+	key := seatUserKey(groupID, userID)
 	s.mu.Lock()
 	waiting := time.Since(s.noSeat[key]) < seatRuntimeInterval
 	s.mu.Unlock()
@@ -322,7 +422,7 @@ func (s *AccountSeatService) seatsFor(ctx context.Context, groupID int64) (seats
 		return nil, nil, true, fmt.Errorf("%w: account seats require a user", ErrNoAvailableAccounts)
 	}
 	runtime = snap.groups[groupID]
-	if len(runtime.Seats[userID]) == 0 {
+	if !runtime.usableFor(userID, time.Now()) {
 		if err := s.seatNewUser(ctx, groupID, userID); err != nil {
 			return nil, nil, true, fmt.Errorf("assign account seats: %w", err)
 		}
@@ -330,12 +430,28 @@ func (s *AccountSeatService) seatsFor(ctx context.Context, groupID int64) (seats
 			runtime = latest
 		}
 	}
+	if len(runtime.Seats[userID]) == 0 {
+		return nil, nil, true, ErrAccountSeatsFull
+	}
 	return runtime.Seats[userID], runtime, true, nil
+}
+
+// usableFor 表示用户名单里有现在能用或几小时内就会恢复的号。
+func (r *SeatRuntime) usableFor(userID int64, now time.Time) bool {
+	for _, seat := range r.Seats[userID] {
+		if a := r.Accounts[seat.AccountID]; a != nil && a.usable(now) {
+			return true
+		}
+	}
+	return false
 }
 
 // Filter 只保留用户名单内的账号，并按名单先后改写优先级。
 func (s *AccountSeatService) Filter(ctx context.Context, groupID *int64, accounts []Account) ([]Account, error) {
 	seats, runtime, enforced, err := s.seatsFor(ctx, derefGroupID(groupID))
+	if errors.Is(err, ErrAccountSeatsFull) {
+		return nil, err
+	}
 	if err != nil {
 		slog.Error("account_seats_filter_failed", "group_id", derefGroupID(groupID), "error", err)
 		return nil, err
@@ -408,6 +524,10 @@ type SeatOverview struct {
 	Accounts []*SeatAccount `json:"accounts"`
 	Users    []SeatUserView `json:"users"`
 	Events   []SeatEvent    `json:"events"`
+	// UserNames 是变更记录里提到、但现在没有号的用户。
+	UserNames map[int64]string `json:"user_names"`
+	// SharedLimit 是合用号最多能见的用户数。
+	SharedLimit int `json:"shared_limit"`
 }
 
 func (s *AccountSeatService) ListGroups(ctx context.Context) ([]SeatGroup, error) {
@@ -448,6 +568,10 @@ func (s *AccountSeatService) Overview(ctx context.Context, groupID int64) (*Seat
 		return nil, err
 	}
 	p := &seatPlanner{state: state, usage: usage, now: time.Now()}
+	for _, a := range state.Accounts {
+		a.People = len(p.people(a.ID))
+	}
+	out.SharedLimit = seatMaxUsersPerShared
 	index := map[int64]int{}
 	for _, seat := range state.Seats {
 		i, ok := index[seat.UserID]
@@ -468,6 +592,16 @@ func (s *AccountSeatService) Overview(ctx context.Context, groupID int64) (*Seat
 			out.Users = append(out.Users, view)
 		}
 		out.Users[i].Seats = append(out.Users[i].Seats, *seat)
+	}
+	out.UserNames = map[int64]string{}
+	for _, e := range out.Events {
+		d := usage.Users[e.UserID]
+		if _, seated := index[e.UserID]; seated || d == nil {
+			continue
+		}
+		if out.UserNames[e.UserID] = d.Username; d.Username == "" {
+			out.UserNames[e.UserID] = d.Email
+		}
 	}
 	return out, nil
 }

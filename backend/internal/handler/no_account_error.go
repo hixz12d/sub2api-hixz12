@@ -40,6 +40,14 @@ type noAccountErrorClassification struct {
 }
 
 func customizeCompositeNoAccountResponse(c *gin.Context, apiKey *service.APIKey, selectionErr error, classification noAccountErrorClassification) noAccountErrorClassification {
+	if errors.Is(selectionErr, service.ErrAccountSeatsFull) {
+		// 重试没有用：用 400 让客户端直接显示提示。
+		return noAccountErrorClassification{
+			Status:  http.StatusBadRequest,
+			ErrType: "invalid_request_error",
+			Message: "名额已满，请联系管理员",
+		}
+	}
 	if apiKey == nil || apiKey.Group == nil || apiKey.Group.Platform != service.PlatformComposite || classification.Status != http.StatusServiceUnavailable {
 		return classification
 	}

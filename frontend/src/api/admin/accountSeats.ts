@@ -27,6 +27,8 @@ export interface SeatAccount {
   session_reset_at?: string
   weekly_reset_at?: string
   weekly_capacity: number
+  /** 用过或名单上有它的客户数，永久累计 */
+  people: number
 }
 
 export interface Seat {
@@ -61,6 +63,10 @@ export interface SeatOverview {
   accounts: SeatAccount[]
   users: SeatUserView[]
   events: SeatEvent[]
+  /** 变更记录里提到、但现在没有号的客户 */
+  user_names: Record<number, string>
+  /** 合用号最多能见的客户数 */
+  shared_limit: number
 }
 
 const BASE = '/admin/account-seats'

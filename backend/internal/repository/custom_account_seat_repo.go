@@ -160,6 +160,7 @@ func (r *accountSeatRepository) LoadUsage(ctx context.Context, groupID, extraUse
 	usage := &service.SeatUsage{
 		Users: map[int64]*service.SeatDemand{}, Known: map[int64]bool{},
 		Affinity: map[int64]map[int64]float64{}, Capacity: map[int64]float64{},
+		Met: map[int64]map[int64]bool{},
 	}
 	var ids []int64
 	if err := eachSeatRow(ctx, r.db, func(rows *sql.Rows) error {
@@ -184,14 +185,14 @@ func (r *accountSeatRepository) LoadUsage(ctx context.Context, groupID, extraUse
 		var id int64
 		d := &service.SeatDemand{}
 		var last sql.NullTime
-		if err := rows.Scan(&id, &d.Email, &d.Username, &d.Week, &d.PrevWeek, &last); err != nil {
+		if err := rows.Scan(&id, &d.Email, &d.Username, &d.Admin, &d.Week, &d.PrevWeek, &last); err != nil {
 			return err
 		}
 		d.LastUsed = last.Time
 		usage.Users[id] = d
 		return nil
 	}, `
-		SELECT u.id, u.email, u.username, d.week, d.prev, GREATEST(d.last, k.last)
+		SELECT u.id, u.email, u.username, u.role = 'admin', d.week, d.prev, GREATEST(d.last, k.last)
 		FROM users u
 		CROSS JOIN LATERAL (
 			SELECT COALESCE(SUM(l.total_cost) FILTER (WHERE l.created_at >= NOW() - INTERVAL '7 days'), 0)::float8 AS week,
@@ -199,7 +200,8 @@ func (r *accountSeatRepository) LoadUsage(ctx context.Context, groupID, extraUse
 			       MAX(l.created_at) AS last
 			FROM usage_logs l
 			WHERE l.user_id = u.id AND l.created_at >= NOW() - INTERVAL '14 days'
-			  AND l.group_id IN (SELECT id FROM groups WHERE platform = 'anthropic')) d
+			  AND (l.group_id = $2 OR (u.role <> 'admin'
+			       AND l.group_id IN (SELECT id FROM groups WHERE platform = 'anthropic')))) d
 		LEFT JOIN LATERAL (
 			SELECT MAX(last_used_at) AS last FROM api_keys
 			WHERE user_id = u.id AND group_id = $2 AND deleted_at IS NULL) k ON TRUE
@@ -213,6 +215,23 @@ func (r *accountSeatRepository) LoadUsage(ctx context.Context, groupID, extraUse
 		WHERE l.account_id IN (SELECT account_id FROM account_groups WHERE group_id = $1)
 		  AND l.created_at >= NOW() - INTERVAL '3 days'
 		GROUP BY 1, 2`, groupID); err != nil {
+		return nil, err
+	}
+	// 账号见过的人数按全部历史累计，不限分组和时间。
+	if err := eachSeatRow(ctx, r.db, func(rows *sql.Rows) error {
+		var accountID, userID int64
+		if err := rows.Scan(&accountID, &userID); err != nil {
+			return err
+		}
+		if usage.Met[accountID] == nil {
+			usage.Met[accountID] = map[int64]bool{}
+		}
+		usage.Met[accountID][userID] = true
+		return nil
+	}, `
+		SELECT DISTINCT l.account_id, l.user_id FROM usage_logs l
+		WHERE l.account_id IN (SELECT account_id FROM account_groups WHERE group_id = $1)
+		  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = l.user_id AND u.role = 'admin')`, groupID); err != nil {
 		return nil, err
 	}
 	err := eachSeatRow(ctx, r.db, func(rows *sql.Rows) error {
@@ -237,14 +256,22 @@ func (r *accountSeatRepository) LoadUsage(ctx context.Context, groupID, extraUse
 	}
 	for id, ratio := range usage.Capacity {
 		var cost float64
+		var added bool
 		if err := r.db.QueryRowContext(ctx, `
-			SELECT COALESCE(SUM(l.total_cost), 0)::float8 FROM usage_logs l, accounts a
-			WHERE a.id = $1 AND l.account_id = a.id
-			  AND l.created_at >= to_timestamp((a.extra->>'passive_usage_7d_reset')::float8) - INTERVAL '7 days'`,
-			id).Scan(&cost); err != nil {
+			SELECT COALESCE(SUM(l.total_cost), 0)::float8, a.created_at > w.start
+			FROM accounts a
+			CROSS JOIN LATERAL (SELECT to_timestamp((a.extra->>'passive_usage_7d_reset')::float8) - INTERVAL '7 days' AS start) w
+			LEFT JOIN usage_logs l ON l.account_id = a.id AND l.created_at >= w.start
+			WHERE a.id = $1 GROUP BY a.created_at, w.start`,
+			id).Scan(&cost, &added); err != nil {
 			return nil, err
 		}
-		usage.Capacity[id] = float64(int64(min(max(cost/ratio, 100), 5000)))
+		lowest := 100.0
+		if added {
+			// 本周期中途才添加的账号，之前在别处的用量算不进来，估算会偏低。
+			lowest = service.SeatDefaultWeeklyUSD
+		}
+		usage.Capacity[id] = float64(int64(min(max(cost/ratio, lowest), 5000)))
 	}
 	return usage, nil
 }

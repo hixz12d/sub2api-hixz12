@@ -511,6 +511,22 @@
               >
                 {{ t('accountSeats.accounts.count', { count: overview.accounts.length }) }}
               </span>
+              <span
+                v-if="currentMode !== 'off'"
+                :class="[
+                  'rounded-full px-2 py-0.5 text-xs font-medium',
+                  freeSlots > 0
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
+                ]"
+                :title="t('accountSeats.accounts.freeSlotsHint', { limit: overview.shared_limit })"
+              >
+                {{
+                  freeSlots > 0
+                    ? t('accountSeats.accounts.freeSlots', { count: freeSlots })
+                    : t('accountSeats.accounts.noFreeSlots')
+                }}
+              </span>
             </div>
           </div>
 
@@ -609,6 +625,19 @@
                     >
                       {{ roleLabel(acc.role) }}
                     </span>
+                    <p
+                      class="mt-1 text-[11px] tabular-nums text-gray-500 dark:text-dark-400"
+                      :title="t('accountSeats.accounts.peopleHint')"
+                    >
+                      {{
+                        acc.role === 'shared'
+                          ? t('accountSeats.accounts.peopleLimit', {
+                              count: acc.people,
+                              limit: overview.shared_limit
+                            })
+                          : t('accountSeats.accounts.people', { count: acc.people })
+                      }}
+                    </p>
                   </td>
 
                   <!-- Assigned Customers -->
@@ -1100,6 +1129,14 @@ const summary = computed(() => {
   }
 })
 
+// 合用号还能接待的新客户数
+const freeSlots = computed(() => {
+  const limit = overview.value?.shared_limit ?? 0
+  return (overview.value?.accounts ?? [])
+    .filter((a) => a.role === 'shared' && a.active && !a.locked)
+    .reduce((sum, a) => sum + Math.max(limit - a.people, 0), 0)
+})
+
 const filteredUsers = computed(() => {
   const users = overview.value?.users ?? []
   const q = userSearch.value.toLowerCase()
@@ -1157,7 +1194,9 @@ function normalizeOverview(data: SeatOverview): SeatOverview {
       ...u,
       seats: [...(u.seats ?? [])].sort((a, b) => a.position - b.position)
     })),
-    events: data.events ?? []
+    events: data.events ?? [],
+    user_names: data.user_names ?? {},
+    shared_limit: data.shared_limit ?? 0
   }
 }
 
@@ -1515,7 +1554,7 @@ function userDisplayName(user: SeatUserView): string {
 
 function userLabelById(userId: number): string {
   const user = usersMap.value.get(userId)
-  return user ? userDisplayName(user) : `#${userId}`
+  return user ? userDisplayName(user) : overview.value?.user_names[userId] || `#${userId}`
 }
 
 function accountName(accountId: number): string {
@@ -1640,7 +1679,7 @@ function eventActionLabel(action: string): string {
 }
 
 function eventActionBadgeClass(action: string): string {
-  if (action === 'seat_lost' || action === 'account_dead' || action === 'user_gone') {
+  if (action === 'seat_lost' || action === 'account_dead' || action === 'user_gone' || action === 'full') {
     return 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
   }
   if (action === 'manual_add' || action === 'manual_remove' || action === 'manual_role') {
