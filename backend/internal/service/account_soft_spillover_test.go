@@ -66,7 +66,7 @@ func TestOpenAILegacyStickySoftSpilloverPreservesBinding(t *testing.T) {
 	require.NotNil(t, selection)
 	require.Equal(t, backup.ID, selection.Account.ID)
 	require.True(t, selection.Acquired)
-	require.True(t, selection.PreserveStickyBinding)
+	require.True(t, selection.preserveStickyBinding)
 	require.Equal(t, sticky.ID, cache.sessionBindings["openai:"+sessionHash])
 	require.Equal(t, []int64{backup.ID}, acquiredIDs)
 	if selection.ReleaseFunc != nil {
@@ -116,7 +116,7 @@ func TestOpenAIAdvancedStickySoftSpilloverPreservesBinding(t *testing.T) {
 	require.Equal(t, backup.ID, selection.Account.ID)
 	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
 	require.False(t, decision.StickySessionHit)
-	require.True(t, selection.PreserveStickyBinding)
+	require.True(t, selection.preserveStickyBinding)
 	require.Equal(t, sticky.ID, cache.sessionBindings["openai:"+sessionHash])
 	require.Equal(t, []int64{backup.ID}, acquiredIDs)
 	if selection.ReleaseFunc != nil {

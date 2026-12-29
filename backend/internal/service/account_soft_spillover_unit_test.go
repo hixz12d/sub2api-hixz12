@@ -41,7 +41,7 @@ func TestGatewayStickySoftSpilloverPreservesBinding(t *testing.T) {
 	require.NotNil(t, selection)
 	require.Equal(t, backup.ID, selection.Account.ID)
 	require.True(t, selection.Acquired)
-	require.True(t, selection.PreserveStickyBinding)
+	require.True(t, selection.preserveStickyBinding)
 	require.Equal(t, sticky.ID, cache.sessionBindings[sessionHash])
 	if selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
@@ -78,7 +78,7 @@ func TestGatewayStickySoftSpilloverFallsBackToStickyWhenNoAlternative(t *testing
 	require.NotNil(t, selection)
 	require.Equal(t, sticky.ID, selection.Account.ID)
 	require.True(t, selection.Acquired)
-	require.False(t, selection.PreserveStickyBinding)
+	require.False(t, selection.preserveStickyBinding)
 	if selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
 	}

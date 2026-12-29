@@ -214,12 +214,20 @@ func (s *AccountTestService) ProbeOpenAIAPIKeyResponsesSupport(ctx context.Conte
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Accept", "application/json")
-	applyOpenAICodexProbeHeaders(req.Header, account)
+	// Official Keys backed by ChatGPT subscription API-credit promos reject Codex
+	// usage (#9506), so the official endpoint gets no synthetic Codex identity.
+	// Cascaded relays may require it, matching the account connectivity test.
+	officialEndpoint := isOfficialOpenAIModelsBaseURL(probeURL)
+	if !officialEndpoint {
+		applyOpenAICodexProbeHeaders(req.Header, account)
+	}
 
 	// 账号级请求头覆写必须先于统一 API Key 身份收口。
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
-	identity := resolveOpenAIOutboundIdentityWithPolicy(ctx, account, s.accountRepo, s.settingService, s.cfg != nil && s.cfg.Gateway.ForceCodexCLI, req.Header.Get("User-Agent"))
-	applyResolvedOpenAIOutboundIdentityWithPolicy(req.Header, identity, openAIOutboundAPIKeyPolicy)
+	if !officialEndpoint {
+		identity := resolveOpenAIOutboundIdentityWithPolicy(ctx, account, s.accountRepo, s.settingService, s.cfg != nil && s.cfg.Gateway.ForceCodexCLI, req.Header.Get("User-Agent"))
+		applyResolvedOpenAIOutboundIdentityWithPolicy(req.Header, identity, openAIOutboundAPIKeyPolicy)
+	}
 
 	route, routeErr := s.resolveOpenAIEgress(probeCtx, account)
 	if routeErr != nil {

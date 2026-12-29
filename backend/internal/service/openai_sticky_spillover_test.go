@@ -281,7 +281,7 @@ func TestOpenAIStickySpilloverSustainedFourOfFiveCreatesLeaseAndPreservesPrimary
 	require.NoError(t, err)
 	require.Equal(t, fixture.fallback.ID, selection.Account.ID)
 	require.Equal(t, openAIAccountScheduleLayerSpillover, decision.Layer)
-	require.True(t, selection.PreserveStickyBinding)
+	require.True(t, selection.preserveStickyBinding)
 	require.Equal(t, fixture.primary.ID, fixture.cache.sessionBindings["openai:"+fixture.sessionHash])
 	require.NotNil(t, fixture.cache.lease)
 	require.Equal(t, fixture.primary.ID, fixture.cache.lease.PrimaryAccountID)
@@ -306,7 +306,7 @@ func TestOpenAIStickySpilloverLeasePinsFallback(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, fixture.fallback.ID, selection.Account.ID)
 		require.Equal(t, openAIAccountScheduleLayerSpillover, decision.Layer)
-		require.True(t, selection.PreserveStickyBinding)
+		require.True(t, selection.preserveStickyBinding)
 		releaseFixtureSelection(selection)
 	}
 	require.Equal(t, fixture.primary.ID, fixture.cache.sessionBindings["openai:"+fixture.sessionHash])
@@ -407,7 +407,7 @@ func TestOpenAIStickySpilloverRedisClaimFailureDegradesWithoutRequestFailure(t *
 	selection, _, err := fixture.selectAccount(context.Background(), "", nil)
 	require.NoError(t, err)
 	require.Equal(t, fixture.fallback.ID, selection.Account.ID)
-	require.True(t, selection.PreserveStickyBinding)
+	require.True(t, selection.preserveStickyBinding)
 	releaseFixtureSelection(selection)
 }
 

@@ -195,7 +195,7 @@ func (s *OpenAIGatewayService) selectAccountWithStickySpillover(
 	if fallback.Platform != PlatformOpenAI || fallback.Type != AccountTypeOAuth {
 		return selection, decision, err
 	}
-	selection.PreserveStickyBinding = true
+	selection.preserveStickyBinding = true
 	nowMS := time.Now().UnixMilli()
 	candidateState := StickySpilloverState{
 		PrimaryAccountID:  primaryID,
@@ -428,7 +428,7 @@ func (s *OpenAIGatewayService) selectSpecificOpenAIOAuthAccount(
 	if acquireErr == nil && result != nil && result.Acquired {
 		selection, err := s.newAcquiredSelectionResult(ctx, req.groupID, fresh, result.ReleaseFunc)
 		if selection != nil {
-			selection.PreserveStickyBinding = preserveSticky
+			selection.preserveStickyBinding = preserveSticky
 		}
 		return selection, true, err
 	}
@@ -440,7 +440,7 @@ func (s *OpenAIGatewayService) selectSpecificOpenAIOAuthAccount(
 		MaxWaiting:     cfg.StickySessionMaxWaiting,
 	})
 	if selection != nil {
-		selection.PreserveStickyBinding = preserveSticky
+		selection.preserveStickyBinding = preserveSticky
 	}
 	return selection, true, err
 }

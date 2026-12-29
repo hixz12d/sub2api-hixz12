@@ -164,7 +164,7 @@ type openAIWSLimitHeaderDialer struct {
 	headers http.Header
 }
 
-func (d *openAIWSLimitHeaderDialer) Dial(context.Context, string, http.Header, string) (openAIWSClientConn, int, http.Header, error) {
+func (d *openAIWSLimitHeaderDialer) Dial(context.Context, string, http.Header, string, *openAIWSTLSProfile) (openAIWSClientConn, int, http.Header, error) {
 	return &openAIWSFakeConn{}, http.StatusSwitchingProtocols, cloneHeader(d.headers), nil
 }
 

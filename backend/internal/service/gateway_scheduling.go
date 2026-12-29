@@ -331,7 +331,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 				}
 				selection, selectErr := s.newSelectionResult(ctx, groupID, account, true, result.ReleaseFunc, nil)
 				if selection != nil {
-					selection.PreserveStickyBinding = preserveStickyBinding
+					selection.preserveStickyBinding = preserveStickyBinding
 				}
 				return selection, selectErr
 			}
@@ -684,7 +684,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 						if selErr != nil {
 							return nil, selErr
 						}
-						selection.PreserveStickyBinding = preserveStickyBinding
+						selection.preserveStickyBinding = preserveStickyBinding
 						if sessionHash != "" && s.cache != nil && !preserveStickyBinding {
 							_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, item.account.ID)
 							if stickyTracker.bound {
@@ -1010,7 +1010,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 					if selErr != nil {
 						return nil, selErr
 					}
-					selection.PreserveStickyBinding = preserveStickyBinding
+					selection.preserveStickyBinding = preserveStickyBinding
 					if sessionHash != "" && s.cache != nil && !preserveStickyBinding {
 						_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, selected.account.ID)
 						if stickyTracker.bound {

@@ -43,15 +43,15 @@ func TestOpenAIAccountSwitchLimit(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, openAIAccountSwitchLimit(tt.configured, tt.failover))
+			require.Equal(t, tt.want, openAIAccountSwitchLimit(nil, tt.configured, tt.failover))
 		})
 	}
 
 	t.Run("request limit never widens", func(t *testing.T) {
-		limit := openAIAccountSwitchLimit(3, &service.UpstreamFailoverError{MaxAccountSwitches: 1})
+		limit := openAIAccountSwitchLimit(nil, 3, &service.UpstreamFailoverError{MaxAccountSwitches: 1})
 		require.Equal(t, 1, limit)
 
-		limit = openAIAccountSwitchLimit(limit, &service.UpstreamFailoverError{})
+		limit = openAIAccountSwitchLimit(nil, limit, &service.UpstreamFailoverError{})
 		require.Equal(t, 1, limit)
 	})
 }

@@ -189,7 +189,7 @@ func TestApplyHeaderOverridesProtectsOpenAIIdentityHeaders(t *testing.T) {
 	h.Set("OpenAI-Beta", "responses=experimental")
 	h.Set("X-Codex-Window-ID", "real-window")
 
-	acc.ApplyHeaderOverrides(h)
+	acc.ApplyHeaderOverrides(context.Background(), h)
 
 	require.Equal(t, "codex_cli_rs/0.146.0", h.Get("User-Agent"))
 	require.Equal(t, "codex_cli_rs", h.Get("Originator"))

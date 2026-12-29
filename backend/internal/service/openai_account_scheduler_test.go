@@ -664,7 +664,7 @@ func TestOpenAIGatewayService_SelectAccountWithLoadAwareness_LegacyStickyFullUse
 			require.Equal(t, compatibleOverflow.ID, selection.Account.ID)
 			require.True(t, selection.Acquired)
 			require.Nil(t, selection.WaitPlan)
-			require.True(t, selection.PreserveStickyBinding)
+			require.True(t, selection.preserveStickyBinding)
 			require.Equal(t, []int64{sticky.ID, compatibleOverflow.ID}, acquiredIDs)
 			require.Equal(t, sticky.ID, cache.sessionBindings["openai:"+sessionHash])
 			if selection.ReleaseFunc != nil {
@@ -2709,7 +2709,7 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_StickyHealthEscapeDisab
 	require.Equal(t, int64(21002), selection.Account.ID)
 	require.True(t, selection.Acquired)
 	require.Nil(t, selection.WaitPlan)
-	require.True(t, selection.PreserveStickyBinding)
+	require.True(t, selection.preserveStickyBinding)
 	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
 	require.False(t, decision.StickySessionHit)
 	if selection.ReleaseFunc != nil {
@@ -2878,7 +2878,7 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionStickyBusyEscape
 	require.Nil(t, selection.WaitPlan)
 	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
 	require.False(t, decision.StickySessionHit)
-	require.True(t, selection.PreserveStickyBinding)
+	require.True(t, selection.preserveStickyBinding)
 	if selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
 	}
