@@ -298,7 +298,7 @@ func compositePoolAttemptQuotaError(billing *service.BillingCacheService, attemp
 }
 
 // respondCompositePoolAttemptPolicyFailure 按 deny 原因以既有错误语义明确终止请求：
-//   - 配额耗尽 → billingErrorDetails（429 rate_limit_exceeded + Retry-After）；
+//   - 配额耗尽 → billingErrorDetails（400 invalid_request_error + Retry-After）；
 //   - 渠道限制 → 503 api_error（与调度阶段渠道限制的分类一致；账号与模型持久
 //     配置都存在，不误报 model_not_found / model unsupported）。
 //

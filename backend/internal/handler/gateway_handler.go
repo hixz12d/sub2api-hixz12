@@ -2940,6 +2940,26 @@ func extractQuotaResetSeconds(err error) int {
 	return int(math.Ceil(secs))
 }
 
+// platformQuotaExhaustedHint 是平台限额提示的固定结尾，运维错误分类按它识别本地限额。
+const platformQuotaExhaustedHint = "如需更高额度，请联系管理员"
+
+// platformQuotaExhaustedMessage 生成用户平台限额用完时给客户看的提示。
+func platformQuotaExhaustedMessage(err error) string {
+	msg := "今日用量已达上限"
+	if errors.Is(err, service.ErrUserPlatformWeeklyQuotaExhausted) {
+		msg = "本周用量已达上限"
+	} else if errors.Is(err, service.ErrUserPlatformMonthlyQuotaExhausted) {
+		msg = "近 30 天用量已达上限"
+	}
+	if appErr := pkgerrors.FromError(err); appErr != nil {
+		resetAt, parseErr := time.Parse(time.RFC3339, appErr.Metadata["window_resets_at"])
+		if parseErr == nil && resetAt.After(time.Now()) {
+			msg += "，" + resetAt.In(timezone.Location()).Format("1月2日 15:04") + " 自动恢复"
+		}
+	}
+	return msg + "。" + platformQuotaExhaustedHint
+}
+
 func billingErrorDetails(err error) (status int, code, message string, retryAfter int) {
 	if errors.Is(err, service.ErrBillingServiceUnavailable) {
 		msg := pkgerrors.Message(err)
@@ -2970,10 +2990,9 @@ func billingErrorDetails(err error) (status int, code, message string, retryAfte
 	if errors.Is(err, service.ErrUserPlatformDailyQuotaExhausted) ||
 		errors.Is(err, service.ErrUserPlatformWeeklyQuotaExhausted) ||
 		errors.Is(err, service.ErrUserPlatformMonthlyQuotaExhausted) {
-		// 与 RPM 超限一致映射 429 + Retry-After，让 SDK 自动退避（而非 403 直接失败）。
-		// 错误码用 rate_limit_exceeded 与 OpenAI 兼容客户端一致；细分类型由 ErrCode + window_resets_at metadata 区分。
-		msg := pkgerrors.Message(err)
-		return http.StatusTooManyRequests, "rate_limit_exceeded", msg, extractQuotaResetSeconds(err)
+		// 限额要等几小时到几天才恢复，重试没有用：429 会让客户端反复重试、看不到原因，
+		// 用 400 直接显示提示。Retry-After 仍给出恢复时间，供自行处理的客户端使用。
+		return http.StatusBadRequest, "invalid_request_error", platformQuotaExhaustedMessage(err), extractQuotaResetSeconds(err)
 	}
 	msg := pkgerrors.Message(err)
 	if msg == "" {

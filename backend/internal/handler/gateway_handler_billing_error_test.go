@@ -92,10 +92,8 @@ func TestExtractQuotaResetSeconds_T22_PastResetFallsBackToDefault(t *testing.T) 
 	}
 }
 
-func TestBillingErrorDetails_T10_QuotaExhaustedReturns429WithRetryAfter(t *testing.T) {
-	// quota 超限映射 429 + Retry-After（RFC 6585 / 与 RPM 一致），
-	// 让 SDK（OpenAI 兼容客户端等）能按 Retry-After 自动退避。
-	// 旧实现用 403 导致客户端不退避直接报错。
+func TestBillingErrorDetails_T10_QuotaExhaustedReturns400WithRetryAfter(t *testing.T) {
+	// quota 超限映射 400：重试没有用，让客户端直接显示提示；Retry-After 仍给出恢复时间。
 	// 三个窗口共用同一映射分支，循环覆盖避免漏测某个窗口的 status/code。
 	cases := []struct {
 		name string
@@ -114,11 +112,11 @@ func TestBillingErrorDetails_T10_QuotaExhaustedReturns429WithRetryAfter(t *testi
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			status, code, _, retryAfter := billingErrorDetails(tc.err)
-			if status != http.StatusTooManyRequests {
-				t.Errorf("status = %d, want 429", status)
+			if status != http.StatusBadRequest {
+				t.Errorf("status = %d, want 400", status)
 			}
-			if code != "rate_limit_exceeded" {
-				t.Errorf("code = %q, want rate_limit_exceeded", code)
+			if code != "invalid_request_error" {
+				t.Errorf("code = %q, want invalid_request_error", code)
 			}
 			if retryAfter < 3599 || retryAfter > 3601 {
 				t.Errorf("retryAfter = %d, want ~3600", retryAfter)

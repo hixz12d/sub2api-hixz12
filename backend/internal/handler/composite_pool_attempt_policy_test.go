@@ -157,8 +157,8 @@ func TestRespondCompositePoolAttemptPolicyFailure_QuotaMapsToBillingErrorDetails
 		QuotaErr: service.ErrUserPlatformDailyQuotaExhausted,
 	}, write)
 
-	require.Equal(t, http.StatusTooManyRequests, gotStatus)
-	require.Equal(t, "rate_limit_exceeded", gotCode)
+	require.Equal(t, http.StatusBadRequest, gotStatus)
+	require.Equal(t, "invalid_request_error", gotCode)
 	require.NotEmpty(t, c.Writer.Header().Get("Retry-After"), "quota denial must keep the Retry-After semantics of billingErrorDetails")
 }
 

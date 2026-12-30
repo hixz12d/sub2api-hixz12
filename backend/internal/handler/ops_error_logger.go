@@ -2488,6 +2488,7 @@ func isOpsLocalBusinessLimitError(code string, msg string) bool {
 		strings.Contains(msg, "weekly usage limit exceeded") ||
 		strings.Contains(msg, "monthly usage limit exceeded") ||
 		strings.Contains(msg, "usage quota exhausted for this platform") ||
+		strings.Contains(msg, platformQuotaExhaustedHint) ||
 		strings.Contains(msg, "requests-per-minute limit exceeded") ||
 		strings.Contains(msg, "too many pending requests") ||
 		strings.Contains(msg, "concurrency limit exceeded") ||
