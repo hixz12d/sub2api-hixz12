@@ -150,6 +150,21 @@ func RestrictPublicGroups(v bool) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldRestrictPublicGroups, v))
 }
 
+// ClaudeRefusalGuard applies equality check predicate on the "claude_refusal_guard" field. It's identical to ClaudeRefusalGuardEQ.
+func ClaudeRefusalGuard(v bool) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldClaudeRefusalGuard, v))
+}
+
+// ClaudeLockedAt applies equality check predicate on the "claude_locked_at" field. It's identical to ClaudeLockedAtEQ.
+func ClaudeLockedAt(v time.Time) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldClaudeLockedAt, v))
+}
+
+// ClaudeLockReason applies equality check predicate on the "claude_lock_reason" field. It's identical to ClaudeLockReasonEQ.
+func ClaudeLockReason(v string) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldClaudeLockReason, v))
+}
+
 // BalanceNotifyEnabled applies equality check predicate on the "balance_notify_enabled" field. It's identical to BalanceNotifyEnabledEQ.
 func BalanceNotifyEnabled(v bool) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldBalanceNotifyEnabled, v))
@@ -1128,6 +1143,131 @@ func RestrictPublicGroupsEQ(v bool) predicate.User {
 // RestrictPublicGroupsNEQ applies the NEQ predicate on the "restrict_public_groups" field.
 func RestrictPublicGroupsNEQ(v bool) predicate.User {
 	return predicate.User(sql.FieldNEQ(FieldRestrictPublicGroups, v))
+}
+
+// ClaudeRefusalGuardEQ applies the EQ predicate on the "claude_refusal_guard" field.
+func ClaudeRefusalGuardEQ(v bool) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldClaudeRefusalGuard, v))
+}
+
+// ClaudeRefusalGuardNEQ applies the NEQ predicate on the "claude_refusal_guard" field.
+func ClaudeRefusalGuardNEQ(v bool) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldClaudeRefusalGuard, v))
+}
+
+// ClaudeLockedAtEQ applies the EQ predicate on the "claude_locked_at" field.
+func ClaudeLockedAtEQ(v time.Time) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldClaudeLockedAt, v))
+}
+
+// ClaudeLockedAtNEQ applies the NEQ predicate on the "claude_locked_at" field.
+func ClaudeLockedAtNEQ(v time.Time) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldClaudeLockedAt, v))
+}
+
+// ClaudeLockedAtIn applies the In predicate on the "claude_locked_at" field.
+func ClaudeLockedAtIn(vs ...time.Time) predicate.User {
+	return predicate.User(sql.FieldIn(FieldClaudeLockedAt, vs...))
+}
+
+// ClaudeLockedAtNotIn applies the NotIn predicate on the "claude_locked_at" field.
+func ClaudeLockedAtNotIn(vs ...time.Time) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldClaudeLockedAt, vs...))
+}
+
+// ClaudeLockedAtGT applies the GT predicate on the "claude_locked_at" field.
+func ClaudeLockedAtGT(v time.Time) predicate.User {
+	return predicate.User(sql.FieldGT(FieldClaudeLockedAt, v))
+}
+
+// ClaudeLockedAtGTE applies the GTE predicate on the "claude_locked_at" field.
+func ClaudeLockedAtGTE(v time.Time) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldClaudeLockedAt, v))
+}
+
+// ClaudeLockedAtLT applies the LT predicate on the "claude_locked_at" field.
+func ClaudeLockedAtLT(v time.Time) predicate.User {
+	return predicate.User(sql.FieldLT(FieldClaudeLockedAt, v))
+}
+
+// ClaudeLockedAtLTE applies the LTE predicate on the "claude_locked_at" field.
+func ClaudeLockedAtLTE(v time.Time) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldClaudeLockedAt, v))
+}
+
+// ClaudeLockedAtIsNil applies the IsNil predicate on the "claude_locked_at" field.
+func ClaudeLockedAtIsNil() predicate.User {
+	return predicate.User(sql.FieldIsNull(FieldClaudeLockedAt))
+}
+
+// ClaudeLockedAtNotNil applies the NotNil predicate on the "claude_locked_at" field.
+func ClaudeLockedAtNotNil() predicate.User {
+	return predicate.User(sql.FieldNotNull(FieldClaudeLockedAt))
+}
+
+// ClaudeLockReasonEQ applies the EQ predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonEQ(v string) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldClaudeLockReason, v))
+}
+
+// ClaudeLockReasonNEQ applies the NEQ predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonNEQ(v string) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldClaudeLockReason, v))
+}
+
+// ClaudeLockReasonIn applies the In predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonIn(vs ...string) predicate.User {
+	return predicate.User(sql.FieldIn(FieldClaudeLockReason, vs...))
+}
+
+// ClaudeLockReasonNotIn applies the NotIn predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonNotIn(vs ...string) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldClaudeLockReason, vs...))
+}
+
+// ClaudeLockReasonGT applies the GT predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonGT(v string) predicate.User {
+	return predicate.User(sql.FieldGT(FieldClaudeLockReason, v))
+}
+
+// ClaudeLockReasonGTE applies the GTE predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonGTE(v string) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldClaudeLockReason, v))
+}
+
+// ClaudeLockReasonLT applies the LT predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonLT(v string) predicate.User {
+	return predicate.User(sql.FieldLT(FieldClaudeLockReason, v))
+}
+
+// ClaudeLockReasonLTE applies the LTE predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonLTE(v string) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldClaudeLockReason, v))
+}
+
+// ClaudeLockReasonContains applies the Contains predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonContains(v string) predicate.User {
+	return predicate.User(sql.FieldContains(FieldClaudeLockReason, v))
+}
+
+// ClaudeLockReasonHasPrefix applies the HasPrefix predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonHasPrefix(v string) predicate.User {
+	return predicate.User(sql.FieldHasPrefix(FieldClaudeLockReason, v))
+}
+
+// ClaudeLockReasonHasSuffix applies the HasSuffix predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonHasSuffix(v string) predicate.User {
+	return predicate.User(sql.FieldHasSuffix(FieldClaudeLockReason, v))
+}
+
+// ClaudeLockReasonEqualFold applies the EqualFold predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonEqualFold(v string) predicate.User {
+	return predicate.User(sql.FieldEqualFold(FieldClaudeLockReason, v))
+}
+
+// ClaudeLockReasonContainsFold applies the ContainsFold predicate on the "claude_lock_reason" field.
+func ClaudeLockReasonContainsFold(v string) predicate.User {
+	return predicate.User(sql.FieldContainsFold(FieldClaudeLockReason, v))
 }
 
 // BalanceNotifyEnabledEQ applies the EQ predicate on the "balance_notify_enabled" field.

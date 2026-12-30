@@ -284,6 +284,48 @@ func (_c *UserCreate) SetNillableRestrictPublicGroups(v *bool) *UserCreate {
 	return _c
 }
 
+// SetClaudeRefusalGuard sets the "claude_refusal_guard" field.
+func (_c *UserCreate) SetClaudeRefusalGuard(v bool) *UserCreate {
+	_c.mutation.SetClaudeRefusalGuard(v)
+	return _c
+}
+
+// SetNillableClaudeRefusalGuard sets the "claude_refusal_guard" field if the given value is not nil.
+func (_c *UserCreate) SetNillableClaudeRefusalGuard(v *bool) *UserCreate {
+	if v != nil {
+		_c.SetClaudeRefusalGuard(*v)
+	}
+	return _c
+}
+
+// SetClaudeLockedAt sets the "claude_locked_at" field.
+func (_c *UserCreate) SetClaudeLockedAt(v time.Time) *UserCreate {
+	_c.mutation.SetClaudeLockedAt(v)
+	return _c
+}
+
+// SetNillableClaudeLockedAt sets the "claude_locked_at" field if the given value is not nil.
+func (_c *UserCreate) SetNillableClaudeLockedAt(v *time.Time) *UserCreate {
+	if v != nil {
+		_c.SetClaudeLockedAt(*v)
+	}
+	return _c
+}
+
+// SetClaudeLockReason sets the "claude_lock_reason" field.
+func (_c *UserCreate) SetClaudeLockReason(v string) *UserCreate {
+	_c.mutation.SetClaudeLockReason(v)
+	return _c
+}
+
+// SetNillableClaudeLockReason sets the "claude_lock_reason" field if the given value is not nil.
+func (_c *UserCreate) SetNillableClaudeLockReason(v *string) *UserCreate {
+	if v != nil {
+		_c.SetClaudeLockReason(*v)
+	}
+	return _c
+}
+
 // SetBalanceNotifyEnabled sets the "balance_notify_enabled" field.
 func (_c *UserCreate) SetBalanceNotifyEnabled(v bool) *UserCreate {
 	_c.mutation.SetBalanceNotifyEnabled(v)
@@ -654,6 +696,14 @@ func (_c *UserCreate) defaults() error {
 		v := user.DefaultRestrictPublicGroups
 		_c.mutation.SetRestrictPublicGroups(v)
 	}
+	if _, ok := _c.mutation.ClaudeRefusalGuard(); !ok {
+		v := user.DefaultClaudeRefusalGuard
+		_c.mutation.SetClaudeRefusalGuard(v)
+	}
+	if _, ok := _c.mutation.ClaudeLockReason(); !ok {
+		v := user.DefaultClaudeLockReason
+		_c.mutation.SetClaudeLockReason(v)
+	}
 	if _, ok := _c.mutation.BalanceNotifyEnabled(); !ok {
 		v := user.DefaultBalanceNotifyEnabled
 		_c.mutation.SetBalanceNotifyEnabled(v)
@@ -750,6 +800,12 @@ func (_c *UserCreate) check() error {
 	}
 	if _, ok := _c.mutation.RestrictPublicGroups(); !ok {
 		return &ValidationError{Name: "restrict_public_groups", err: errors.New(`ent: missing required field "User.restrict_public_groups"`)}
+	}
+	if _, ok := _c.mutation.ClaudeRefusalGuard(); !ok {
+		return &ValidationError{Name: "claude_refusal_guard", err: errors.New(`ent: missing required field "User.claude_refusal_guard"`)}
+	}
+	if _, ok := _c.mutation.ClaudeLockReason(); !ok {
+		return &ValidationError{Name: "claude_lock_reason", err: errors.New(`ent: missing required field "User.claude_lock_reason"`)}
 	}
 	if _, ok := _c.mutation.BalanceNotifyEnabled(); !ok {
 		return &ValidationError{Name: "balance_notify_enabled", err: errors.New(`ent: missing required field "User.balance_notify_enabled"`)}
@@ -868,6 +924,18 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.RestrictPublicGroups(); ok {
 		_spec.SetField(user.FieldRestrictPublicGroups, field.TypeBool, value)
 		_node.RestrictPublicGroups = value
+	}
+	if value, ok := _c.mutation.ClaudeRefusalGuard(); ok {
+		_spec.SetField(user.FieldClaudeRefusalGuard, field.TypeBool, value)
+		_node.ClaudeRefusalGuard = value
+	}
+	if value, ok := _c.mutation.ClaudeLockedAt(); ok {
+		_spec.SetField(user.FieldClaudeLockedAt, field.TypeTime, value)
+		_node.ClaudeLockedAt = &value
+	}
+	if value, ok := _c.mutation.ClaudeLockReason(); ok {
+		_spec.SetField(user.FieldClaudeLockReason, field.TypeString, value)
+		_node.ClaudeLockReason = value
 	}
 	if value, ok := _c.mutation.BalanceNotifyEnabled(); ok {
 		_spec.SetField(user.FieldBalanceNotifyEnabled, field.TypeBool, value)
@@ -1421,6 +1489,48 @@ func (u *UserUpsert) UpdateRestrictPublicGroups() *UserUpsert {
 	return u
 }
 
+// SetClaudeRefusalGuard sets the "claude_refusal_guard" field.
+func (u *UserUpsert) SetClaudeRefusalGuard(v bool) *UserUpsert {
+	u.Set(user.FieldClaudeRefusalGuard, v)
+	return u
+}
+
+// UpdateClaudeRefusalGuard sets the "claude_refusal_guard" field to the value that was provided on create.
+func (u *UserUpsert) UpdateClaudeRefusalGuard() *UserUpsert {
+	u.SetExcluded(user.FieldClaudeRefusalGuard)
+	return u
+}
+
+// SetClaudeLockedAt sets the "claude_locked_at" field.
+func (u *UserUpsert) SetClaudeLockedAt(v time.Time) *UserUpsert {
+	u.Set(user.FieldClaudeLockedAt, v)
+	return u
+}
+
+// UpdateClaudeLockedAt sets the "claude_locked_at" field to the value that was provided on create.
+func (u *UserUpsert) UpdateClaudeLockedAt() *UserUpsert {
+	u.SetExcluded(user.FieldClaudeLockedAt)
+	return u
+}
+
+// ClearClaudeLockedAt clears the value of the "claude_locked_at" field.
+func (u *UserUpsert) ClearClaudeLockedAt() *UserUpsert {
+	u.SetNull(user.FieldClaudeLockedAt)
+	return u
+}
+
+// SetClaudeLockReason sets the "claude_lock_reason" field.
+func (u *UserUpsert) SetClaudeLockReason(v string) *UserUpsert {
+	u.Set(user.FieldClaudeLockReason, v)
+	return u
+}
+
+// UpdateClaudeLockReason sets the "claude_lock_reason" field to the value that was provided on create.
+func (u *UserUpsert) UpdateClaudeLockReason() *UserUpsert {
+	u.SetExcluded(user.FieldClaudeLockReason)
+	return u
+}
+
 // SetBalanceNotifyEnabled sets the "balance_notify_enabled" field.
 func (u *UserUpsert) SetBalanceNotifyEnabled(v bool) *UserUpsert {
 	u.Set(user.FieldBalanceNotifyEnabled, v)
@@ -1867,6 +1977,55 @@ func (u *UserUpsertOne) SetRestrictPublicGroups(v bool) *UserUpsertOne {
 func (u *UserUpsertOne) UpdateRestrictPublicGroups() *UserUpsertOne {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateRestrictPublicGroups()
+	})
+}
+
+// SetClaudeRefusalGuard sets the "claude_refusal_guard" field.
+func (u *UserUpsertOne) SetClaudeRefusalGuard(v bool) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetClaudeRefusalGuard(v)
+	})
+}
+
+// UpdateClaudeRefusalGuard sets the "claude_refusal_guard" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateClaudeRefusalGuard() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateClaudeRefusalGuard()
+	})
+}
+
+// SetClaudeLockedAt sets the "claude_locked_at" field.
+func (u *UserUpsertOne) SetClaudeLockedAt(v time.Time) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetClaudeLockedAt(v)
+	})
+}
+
+// UpdateClaudeLockedAt sets the "claude_locked_at" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateClaudeLockedAt() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateClaudeLockedAt()
+	})
+}
+
+// ClearClaudeLockedAt clears the value of the "claude_locked_at" field.
+func (u *UserUpsertOne) ClearClaudeLockedAt() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearClaudeLockedAt()
+	})
+}
+
+// SetClaudeLockReason sets the "claude_lock_reason" field.
+func (u *UserUpsertOne) SetClaudeLockReason(v string) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetClaudeLockReason(v)
+	})
+}
+
+// UpdateClaudeLockReason sets the "claude_lock_reason" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateClaudeLockReason() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateClaudeLockReason()
 	})
 }
 
@@ -2498,6 +2657,55 @@ func (u *UserUpsertBulk) SetRestrictPublicGroups(v bool) *UserUpsertBulk {
 func (u *UserUpsertBulk) UpdateRestrictPublicGroups() *UserUpsertBulk {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateRestrictPublicGroups()
+	})
+}
+
+// SetClaudeRefusalGuard sets the "claude_refusal_guard" field.
+func (u *UserUpsertBulk) SetClaudeRefusalGuard(v bool) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetClaudeRefusalGuard(v)
+	})
+}
+
+// UpdateClaudeRefusalGuard sets the "claude_refusal_guard" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateClaudeRefusalGuard() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateClaudeRefusalGuard()
+	})
+}
+
+// SetClaudeLockedAt sets the "claude_locked_at" field.
+func (u *UserUpsertBulk) SetClaudeLockedAt(v time.Time) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetClaudeLockedAt(v)
+	})
+}
+
+// UpdateClaudeLockedAt sets the "claude_locked_at" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateClaudeLockedAt() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateClaudeLockedAt()
+	})
+}
+
+// ClearClaudeLockedAt clears the value of the "claude_locked_at" field.
+func (u *UserUpsertBulk) ClearClaudeLockedAt() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearClaudeLockedAt()
+	})
+}
+
+// SetClaudeLockReason sets the "claude_lock_reason" field.
+func (u *UserUpsertBulk) SetClaudeLockReason(v string) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetClaudeLockReason(v)
+	})
+}
+
+// UpdateClaudeLockReason sets the "claude_lock_reason" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateClaudeLockReason() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateClaudeLockReason()
 	})
 }
 

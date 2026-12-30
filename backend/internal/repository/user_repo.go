@@ -321,6 +321,17 @@ func (r *userRepository) Update(ctx context.Context, userIn *service.User, field
 	if fields.RestrictPublicGroups {
 		updateOp = updateOp.SetRestrictPublicGroups(userIn.RestrictPublicGroups)
 	}
+	if fields.ClaudeRefusalGuard {
+		updateOp = updateOp.SetClaudeRefusalGuard(userIn.ClaudeRefusalGuard)
+	}
+	if fields.ClaudeLock {
+		updateOp = updateOp.
+			SetNillableClaudeLockedAt(userIn.ClaudeLockedAt).
+			SetClaudeLockReason(userIn.ClaudeLockReason)
+		if userIn.ClaudeLockedAt == nil {
+			updateOp = updateOp.ClearClaudeLockedAt()
+		}
+	}
 	if fields.BalanceNotifySettings {
 		updateOp = updateOp.
 			SetBalanceNotifyEnabled(userIn.BalanceNotifyEnabled).
@@ -1018,6 +1029,20 @@ func (r *userRepository) DeductAvailableBalance(ctx context.Context, id int64, a
 		return 0, err
 	}
 	return deducted, rows.Err()
+}
+
+// LockClaudeOnRefusal 关闭已开启敏感限制的用户的 Claude 分组，返回本次是否真正写入。
+func (r *userRepository) LockClaudeOnRefusal(ctx context.Context, userID int64, reason string) (bool, error) {
+	affected, err := clientFromContext(ctx, r.client).User.Update().
+		Where(
+			dbuser.IDEQ(userID),
+			dbuser.ClaudeRefusalGuardEQ(true),
+			dbuser.ClaudeLockedAtIsNil(),
+		).
+		SetClaudeLockedAt(time.Now()).
+		SetClaudeLockReason(reason).
+		Save(ctx)
+	return affected > 0, err
 }
 
 // AdjustBalance 原子地把 delta 累加到余额上，结果为负时整条语句不生效。

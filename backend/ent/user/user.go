@@ -53,6 +53,12 @@ const (
 	FieldLastActiveAt = "last_active_at"
 	// FieldRestrictPublicGroups holds the string denoting the restrict_public_groups field in the database.
 	FieldRestrictPublicGroups = "restrict_public_groups"
+	// FieldClaudeRefusalGuard holds the string denoting the claude_refusal_guard field in the database.
+	FieldClaudeRefusalGuard = "claude_refusal_guard"
+	// FieldClaudeLockedAt holds the string denoting the claude_locked_at field in the database.
+	FieldClaudeLockedAt = "claude_locked_at"
+	// FieldClaudeLockReason holds the string denoting the claude_lock_reason field in the database.
+	FieldClaudeLockReason = "claude_lock_reason"
 	// FieldBalanceNotifyEnabled holds the string denoting the balance_notify_enabled field in the database.
 	FieldBalanceNotifyEnabled = "balance_notify_enabled"
 	// FieldBalanceNotifyThresholdType holds the string denoting the balance_notify_threshold_type field in the database.
@@ -215,6 +221,9 @@ var Columns = []string{
 	FieldLastLoginAt,
 	FieldLastActiveAt,
 	FieldRestrictPublicGroups,
+	FieldClaudeRefusalGuard,
+	FieldClaudeLockedAt,
+	FieldClaudeLockReason,
 	FieldBalanceNotifyEnabled,
 	FieldBalanceNotifyThresholdType,
 	FieldBalanceNotifyThreshold,
@@ -285,6 +294,10 @@ var (
 	SignupSourceValidator func(string) error
 	// DefaultRestrictPublicGroups holds the default value on creation for the "restrict_public_groups" field.
 	DefaultRestrictPublicGroups bool
+	// DefaultClaudeRefusalGuard holds the default value on creation for the "claude_refusal_guard" field.
+	DefaultClaudeRefusalGuard bool
+	// DefaultClaudeLockReason holds the default value on creation for the "claude_lock_reason" field.
+	DefaultClaudeLockReason string
 	// DefaultBalanceNotifyEnabled holds the default value on creation for the "balance_notify_enabled" field.
 	DefaultBalanceNotifyEnabled bool
 	// DefaultBalanceNotifyThresholdType holds the default value on creation for the "balance_notify_threshold_type" field.
@@ -398,6 +411,21 @@ func ByLastActiveAt(opts ...sql.OrderTermOption) OrderOption {
 // ByRestrictPublicGroups orders the results by the restrict_public_groups field.
 func ByRestrictPublicGroups(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRestrictPublicGroups, opts...).ToFunc()
+}
+
+// ByClaudeRefusalGuard orders the results by the claude_refusal_guard field.
+func ByClaudeRefusalGuard(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClaudeRefusalGuard, opts...).ToFunc()
+}
+
+// ByClaudeLockedAt orders the results by the claude_locked_at field.
+func ByClaudeLockedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClaudeLockedAt, opts...).ToFunc()
+}
+
+// ByClaudeLockReason orders the results by the claude_lock_reason field.
+func ByClaudeLockReason(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClaudeLockReason, opts...).ToFunc()
 }
 
 // ByBalanceNotifyEnabled orders the results by the balance_notify_enabled field.

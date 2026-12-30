@@ -265,6 +265,9 @@ func (h *GatewayHandler) recordGatewayCyberPolicyIfMarked(
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		if accountPlatform == service.PlatformAnthropic && recordAction == service.ContentModerationActionClaudeSafeguard {
+			cmSvc.LockClaudeOnRefusal(ctx, userID, recordCategory, model)
+		}
 		if cmSvc != nil {
 			cmSvc.RecordCyberPolicyEvent(ctx, service.CyberPolicyRecordInput{
 				LogOnly:         cyberLogOnly,

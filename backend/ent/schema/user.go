@@ -101,6 +101,18 @@ func (User) Fields() []ent.Field {
 		field.Bool("restrict_public_groups").
 			Default(false),
 
+		// 敏感限制：开启后触发一次上游 Claude 拒答即关闭该用户的 Claude 分组，
+		// claude_locked_at 非空表示已关闭，由管理员解开。
+		field.Bool("claude_refusal_guard").
+			Default(false),
+		field.Time("claude_locked_at").
+			Optional().
+			Nillable().
+			SchemaType(map[string]string{dialect.Postgres: "timestamptz"}),
+		field.String("claude_lock_reason").
+			SchemaType(map[string]string{dialect.Postgres: "text"}).
+			Default(""),
+
 		// 余额不足通知
 		field.Bool("balance_notify_enabled").
 			Default(true),

@@ -641,6 +641,18 @@ export default {
       userDeleted: 'User deleted successfully',
       userEnabled: 'User enabled successfully',
       userDisabled: 'User disabled successfully',
+      claudeGuard: {
+        badge: 'Refusal guard',
+        hint: 'When on, one upstream Claude refusal closes all Claude groups for this user. Other groups keep working.',
+        locked: 'Claude closed',
+        lockedTitle: 'Upstream refusal at {time} ({reason}). Unlock it from the More menu.',
+        unlock: 'Unlock Claude',
+        turnOn: 'Turn on refusal guard',
+        turnOff: 'Turn off refusal guard',
+        unlocked: 'Unlocked. This user can use Claude again.',
+        turnedOn: 'Refusal guard turned on',
+        turnedOff: 'Refusal guard turned off'
+      },
       failedToLoad: 'Failed to load users',
       failedToCreate: 'Failed to create user',
       failedToUpdate: 'Failed to update user',

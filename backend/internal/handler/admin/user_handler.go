@@ -86,6 +86,10 @@ type UpdateUserRequest struct {
 	Status               string   `json:"status" binding:"omitempty,oneof=active disabled"`
 	AllowedGroups        *[]int64 `json:"allowed_groups"`
 	RestrictPublicGroups *bool    `json:"restrict_public_groups"`
+	// ClaudeRefusalGuard 敏感限制开关；关闭时一并解开 Claude 分组。
+	ClaudeRefusalGuard *bool `json:"claude_refusal_guard"`
+	// UnlockClaude 为 true 时解开因上游拒答被关闭的 Claude 分组。
+	UnlockClaude bool `json:"unlock_claude"`
 	// GroupRates 用户专属分组倍率配置
 	// map[groupID]*rate，nil 表示删除该分组的专属倍率
 	GroupRates map[int64]*float64 `json:"group_rates"`
@@ -373,6 +377,8 @@ func (h *UserHandler) Update(c *gin.Context) {
 		Status:               req.Status,
 		AllowedGroups:        req.AllowedGroups,
 		RestrictPublicGroups: req.RestrictPublicGroups,
+		ClaudeRefusalGuard:   req.ClaudeRefusalGuard,
+		UnlockClaude:         req.UnlockClaude,
 		GroupRates:           req.GroupRates,
 		ActorAdminID:         getAdminIDFromContext(c),
 	})

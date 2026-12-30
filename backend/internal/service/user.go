@@ -27,7 +27,12 @@ type User struct {
 	// ones listed in AllowedGroups. False keeps the default, where every public
 	// group is bindable.
 	RestrictPublicGroups bool
-	TokenVersion         int64 // Incremented on password change to invalidate existing tokens
+	// ClaudeRefusalGuard 敏感限制：开启后触发一次上游 Claude 拒答就关闭 Claude 分组。
+	ClaudeRefusalGuard bool
+	// ClaudeLockedAt 非 nil 表示 Claude 分组已被关闭，等待管理员解开。
+	ClaudeLockedAt   *time.Time
+	ClaudeLockReason string
+	TokenVersion     int64 // Incremented on password change to invalidate existing tokens
 	// TokenVersionResolved indicates TokenVersion already contains the fingerprint-derived
 	// value expected in JWT claims and refresh-token state.
 	TokenVersionResolved bool

@@ -619,6 +619,18 @@ export default {
       userDeleted: '用户删除成功',
       userEnabled: '用户已启用',
       userDisabled: '用户已禁用',
+      claudeGuard: {
+        badge: '敏感限制',
+        hint: '开启后，该用户触发一次 Claude 官方拒答，就自动关闭其全部 Claude 分组，其他分组照常可用',
+        locked: 'Claude 已关闭',
+        lockedTitle: '{time} 触发官方拒答（{reason}），可在「更多」里解开',
+        unlock: '解开 Claude',
+        turnOn: '开启敏感限制',
+        turnOff: '关闭敏感限制',
+        unlocked: '已解开，该用户可以继续使用 Claude',
+        turnedOn: '已开启敏感限制',
+        turnedOff: '已关闭敏感限制'
+      },
       failedToLoad: '加载用户列表失败',
       failedToCreate: '创建用户失败',
       failedToUpdate: '更新用户失败',

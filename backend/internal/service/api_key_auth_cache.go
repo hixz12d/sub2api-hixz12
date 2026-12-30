@@ -47,6 +47,9 @@ type APIKeyAuthUserSnapshot struct {
 	BalanceNotifyExtraEmails   []NotifyEmailEntry `json:"balance_notify_extra_emails,omitempty"`
 	TotalRecharged             float64            `json:"total_recharged"`
 
+	// ClaudeLockedAt 非 nil 表示该用户的 Claude 分组因上游拒答被关闭。
+	ClaudeLockedAt *time.Time `json:"claude_locked_at,omitempty"`
+
 	// RPMLimit 用户级每分钟请求数上限（0 = 不限制）；用于 billing_cache_service.checkRPM 兜底判断。
 	RPMLimit int `json:"rpm_limit"`
 

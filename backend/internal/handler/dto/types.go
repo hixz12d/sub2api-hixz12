@@ -51,6 +51,10 @@ type AdminUser struct {
 	// RestrictPublicGroups 为 true 时，该用户仅可使用 allowed_groups 中列出的
 	// 公开分组。这是管理侧的权限开关，不下发给用户自身的接口。
 	RestrictPublicGroups bool `json:"restrict_public_groups"`
+	// ClaudeRefusalGuard 敏感限制；ClaudeLockedAt 非空表示 Claude 分组已被关闭。
+	ClaudeRefusalGuard bool       `json:"claude_refusal_guard"`
+	ClaudeLockedAt     *time.Time `json:"claude_locked_at"`
+	ClaudeLockReason   string     `json:"claude_lock_reason"`
 }
 
 type APIKey struct {

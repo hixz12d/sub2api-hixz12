@@ -335,6 +335,54 @@ func (_u *UserUpdate) SetNillableRestrictPublicGroups(v *bool) *UserUpdate {
 	return _u
 }
 
+// SetClaudeRefusalGuard sets the "claude_refusal_guard" field.
+func (_u *UserUpdate) SetClaudeRefusalGuard(v bool) *UserUpdate {
+	_u.mutation.SetClaudeRefusalGuard(v)
+	return _u
+}
+
+// SetNillableClaudeRefusalGuard sets the "claude_refusal_guard" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableClaudeRefusalGuard(v *bool) *UserUpdate {
+	if v != nil {
+		_u.SetClaudeRefusalGuard(*v)
+	}
+	return _u
+}
+
+// SetClaudeLockedAt sets the "claude_locked_at" field.
+func (_u *UserUpdate) SetClaudeLockedAt(v time.Time) *UserUpdate {
+	_u.mutation.SetClaudeLockedAt(v)
+	return _u
+}
+
+// SetNillableClaudeLockedAt sets the "claude_locked_at" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableClaudeLockedAt(v *time.Time) *UserUpdate {
+	if v != nil {
+		_u.SetClaudeLockedAt(*v)
+	}
+	return _u
+}
+
+// ClearClaudeLockedAt clears the value of the "claude_locked_at" field.
+func (_u *UserUpdate) ClearClaudeLockedAt() *UserUpdate {
+	_u.mutation.ClearClaudeLockedAt()
+	return _u
+}
+
+// SetClaudeLockReason sets the "claude_lock_reason" field.
+func (_u *UserUpdate) SetClaudeLockReason(v string) *UserUpdate {
+	_u.mutation.SetClaudeLockReason(v)
+	return _u
+}
+
+// SetNillableClaudeLockReason sets the "claude_lock_reason" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableClaudeLockReason(v *string) *UserUpdate {
+	if v != nil {
+		_u.SetClaudeLockReason(*v)
+	}
+	return _u
+}
+
 // SetBalanceNotifyEnabled sets the "balance_notify_enabled" field.
 func (_u *UserUpdate) SetBalanceNotifyEnabled(v bool) *UserUpdate {
 	_u.mutation.SetBalanceNotifyEnabled(v)
@@ -1085,6 +1133,18 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.RestrictPublicGroups(); ok {
 		_spec.SetField(user.FieldRestrictPublicGroups, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ClaudeRefusalGuard(); ok {
+		_spec.SetField(user.FieldClaudeRefusalGuard, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ClaudeLockedAt(); ok {
+		_spec.SetField(user.FieldClaudeLockedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClaudeLockedAtCleared() {
+		_spec.ClearField(user.FieldClaudeLockedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClaudeLockReason(); ok {
+		_spec.SetField(user.FieldClaudeLockReason, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.BalanceNotifyEnabled(); ok {
 		_spec.SetField(user.FieldBalanceNotifyEnabled, field.TypeBool, value)
@@ -2028,6 +2088,54 @@ func (_u *UserUpdateOne) SetNillableRestrictPublicGroups(v *bool) *UserUpdateOne
 	return _u
 }
 
+// SetClaudeRefusalGuard sets the "claude_refusal_guard" field.
+func (_u *UserUpdateOne) SetClaudeRefusalGuard(v bool) *UserUpdateOne {
+	_u.mutation.SetClaudeRefusalGuard(v)
+	return _u
+}
+
+// SetNillableClaudeRefusalGuard sets the "claude_refusal_guard" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableClaudeRefusalGuard(v *bool) *UserUpdateOne {
+	if v != nil {
+		_u.SetClaudeRefusalGuard(*v)
+	}
+	return _u
+}
+
+// SetClaudeLockedAt sets the "claude_locked_at" field.
+func (_u *UserUpdateOne) SetClaudeLockedAt(v time.Time) *UserUpdateOne {
+	_u.mutation.SetClaudeLockedAt(v)
+	return _u
+}
+
+// SetNillableClaudeLockedAt sets the "claude_locked_at" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableClaudeLockedAt(v *time.Time) *UserUpdateOne {
+	if v != nil {
+		_u.SetClaudeLockedAt(*v)
+	}
+	return _u
+}
+
+// ClearClaudeLockedAt clears the value of the "claude_locked_at" field.
+func (_u *UserUpdateOne) ClearClaudeLockedAt() *UserUpdateOne {
+	_u.mutation.ClearClaudeLockedAt()
+	return _u
+}
+
+// SetClaudeLockReason sets the "claude_lock_reason" field.
+func (_u *UserUpdateOne) SetClaudeLockReason(v string) *UserUpdateOne {
+	_u.mutation.SetClaudeLockReason(v)
+	return _u
+}
+
+// SetNillableClaudeLockReason sets the "claude_lock_reason" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableClaudeLockReason(v *string) *UserUpdateOne {
+	if v != nil {
+		_u.SetClaudeLockReason(*v)
+	}
+	return _u
+}
+
 // SetBalanceNotifyEnabled sets the "balance_notify_enabled" field.
 func (_u *UserUpdateOne) SetBalanceNotifyEnabled(v bool) *UserUpdateOne {
 	_u.mutation.SetBalanceNotifyEnabled(v)
@@ -2808,6 +2916,18 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	}
 	if value, ok := _u.mutation.RestrictPublicGroups(); ok {
 		_spec.SetField(user.FieldRestrictPublicGroups, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ClaudeRefusalGuard(); ok {
+		_spec.SetField(user.FieldClaudeRefusalGuard, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ClaudeLockedAt(); ok {
+		_spec.SetField(user.FieldClaudeLockedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClaudeLockedAtCleared() {
+		_spec.ClearField(user.FieldClaudeLockedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClaudeLockReason(); ok {
+		_spec.SetField(user.FieldClaudeLockReason, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.BalanceNotifyEnabled(); ok {
 		_spec.SetField(user.FieldBalanceNotifyEnabled, field.TypeBool, value)

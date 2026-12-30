@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 30 // v30: fork v29 (display/admission lists, custom routing and pricing, require_privacy_set, group force_openai_ultrafast) + upstream v29 (group image_price_8k)
+const apiKeyAuthSnapshotVersion = 31 // v31: v30 (fork v29 display/admission lists, custom routing and pricing, require_privacy_set, group force_openai_ultrafast + upstream v29 group image_price_8k) + user claude_locked_at
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -361,6 +361,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			Username:                   apiKey.User.Username,
 			BalanceNotifyEnabled:       apiKey.User.BalanceNotifyEnabled,
 			RestrictPublicGroups:       apiKey.User.RestrictPublicGroups,
+			ClaudeLockedAt:             apiKey.User.ClaudeLockedAt,
 			BalanceNotifyThresholdType: apiKey.User.BalanceNotifyThresholdType,
 			BalanceNotifyThreshold:     apiKey.User.BalanceNotifyThreshold,
 			BalanceNotifyExtraEmails:   apiKey.User.BalanceNotifyExtraEmails,
@@ -479,6 +480,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			Username:                    snapshot.User.Username,
 			BalanceNotifyEnabled:        snapshot.User.BalanceNotifyEnabled,
 			RestrictPublicGroups:        snapshot.User.RestrictPublicGroups,
+			ClaudeLockedAt:              snapshot.User.ClaudeLockedAt,
 			BalanceNotifyThresholdType:  snapshot.User.BalanceNotifyThresholdType,
 			BalanceNotifyThreshold:      snapshot.User.BalanceNotifyThreshold,
 			BalanceNotifyExtraEmails:    snapshot.User.BalanceNotifyExtraEmails,

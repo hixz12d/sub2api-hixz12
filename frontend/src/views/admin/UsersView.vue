@@ -580,16 +580,32 @@
             />
           </template>
 
-          <template #cell-status="{ value }">
-            <div class="flex items-center gap-1.5">
+          <template #cell-status="{ value, row }">
+            <div class="flex flex-col items-start gap-1">
+              <div class="flex items-center gap-1.5">
+                <span
+                  :class="[
+                    'inline-block h-2 w-2 rounded-full',
+                    value === 'active' ? 'bg-green-500' : 'bg-red-500'
+                  ]"
+                ></span>
+                <span class="text-sm text-gray-700 dark:text-gray-300">
+                  {{ value === 'active' ? t('common.active') : t('admin.users.disabled') }}
+                </span>
+              </div>
               <span
-                :class="[
-                  'inline-block h-2 w-2 rounded-full',
-                  value === 'active' ? 'bg-green-500' : 'bg-red-500'
-                ]"
-              ></span>
-              <span class="text-sm text-gray-700 dark:text-gray-300">
-                {{ value === 'active' ? t('common.active') : t('admin.users.disabled') }}
+                v-if="row.claude_locked_at"
+                class="whitespace-nowrap rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                :title="t('admin.users.claudeGuard.lockedTitle', { time: formatDateTime(row.claude_locked_at), reason: row.claude_lock_reason || '-' })"
+              >
+                {{ t('admin.users.claudeGuard.locked') }}
+              </span>
+              <span
+                v-else-if="row.claude_refusal_guard"
+                class="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
+                :title="t('admin.users.claudeGuard.hint')"
+              >
+                {{ t('admin.users.claudeGuard.badge') }}
               </span>
             </div>
           </template>
@@ -758,6 +774,24 @@
               >
                 <Icon name="userPlus" size="sm" class="text-gray-400" :stroke-width="2" />
                 {{ t('admin.users.inviter.menuItem') }}
+              </button>
+
+              <!-- Claude refusal guard -->
+              <button
+                v-if="user.claude_locked_at"
+                @click="updateClaudeGuard(user, { unlock_claude: true }); closeActionMenu()"
+                class="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+              >
+                <Icon name="checkCircle" size="sm" class="text-emerald-500" :stroke-width="2" />
+                {{ t('admin.users.claudeGuard.unlock') }}
+              </button>
+              <button
+                @click="updateClaudeGuard(user, { claude_refusal_guard: !user.claude_refusal_guard }); closeActionMenu()"
+                class="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+                :title="t('admin.users.claudeGuard.hint')"
+              >
+                <Icon name="shield" size="sm" :class="user.claude_refusal_guard ? 'text-amber-500' : 'text-gray-400'" :stroke-width="2" />
+                {{ user.claude_refusal_guard ? t('admin.users.claudeGuard.turnOff') : t('admin.users.claudeGuard.turnOn') }}
               </button>
 
               <div class="my-1 border-t border-gray-100 dark:border-dark-700"></div>
@@ -1759,6 +1793,35 @@ const handleToggleStatus = async (user: AdminUser) => {
   } catch (error: any) {
     appStore.showError(error.response?.data?.detail || t('admin.users.failedToToggle'))
     console.error('Error toggling user status:', error)
+  }
+}
+
+const updateClaudeGuard = async (
+  user: AdminUser,
+  updates: { claude_refusal_guard?: boolean; unlock_claude?: boolean }
+) => {
+  try {
+    const updated = await adminAPI.users.update(user.id, updates)
+    appStore.showSuccess(
+      updates.unlock_claude
+        ? t('admin.users.claudeGuard.unlocked')
+        : updates.claude_refusal_guard
+          ? t('admin.users.claudeGuard.turnedOn')
+          : t('admin.users.claudeGuard.turnedOff')
+    )
+    if (loading.value) {
+      loadUsers()
+      return
+    }
+    const row = users.value.find((u) => u.id === user.id)
+    if (row) {
+      row.claude_refusal_guard = updated.claude_refusal_guard
+      row.claude_locked_at = updated.claude_locked_at
+      row.claude_lock_reason = updated.claude_lock_reason
+      row.updated_at = updated.updated_at
+    }
+  } catch (error: any) {
+    appStore.showError(error?.message || t('admin.users.failedToUpdate'))
   }
 }
 

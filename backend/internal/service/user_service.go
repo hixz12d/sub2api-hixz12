@@ -114,6 +114,10 @@ type UserUpdateFields struct {
 	AllowedGroups bool
 	// RestrictPublicGroups 覆盖 restrict_public_groups 列。
 	RestrictPublicGroups bool
+	// ClaudeRefusalGuard 覆盖 claude_refusal_guard 列。
+	ClaudeRefusalGuard bool
+	// ClaudeLock 覆盖 claude_locked_at / claude_lock_reason。
+	ClaudeLock bool
 }
 
 // BalanceChange 记录一次余额变更前后的值。

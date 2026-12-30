@@ -50576,6 +50576,9 @@ type UserMutation struct {
 	last_login_at                 *time.Time
 	last_active_at                *time.Time
 	restrict_public_groups        *bool
+	claude_refusal_guard          *bool
+	claude_locked_at              *time.Time
+	claude_lock_reason            *string
 	balance_notify_enabled        *bool
 	balance_notify_threshold_type *string
 	balance_notify_threshold      *float64
@@ -51535,6 +51538,127 @@ func (m *UserMutation) OldRestrictPublicGroups(ctx context.Context) (v bool, err
 // ResetRestrictPublicGroups resets all changes to the "restrict_public_groups" field.
 func (m *UserMutation) ResetRestrictPublicGroups() {
 	m.restrict_public_groups = nil
+}
+
+// SetClaudeRefusalGuard sets the "claude_refusal_guard" field.
+func (m *UserMutation) SetClaudeRefusalGuard(b bool) {
+	m.claude_refusal_guard = &b
+}
+
+// ClaudeRefusalGuard returns the value of the "claude_refusal_guard" field in the mutation.
+func (m *UserMutation) ClaudeRefusalGuard() (r bool, exists bool) {
+	v := m.claude_refusal_guard
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClaudeRefusalGuard returns the old "claude_refusal_guard" field's value of the User entity.
+// If the User object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserMutation) OldClaudeRefusalGuard(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClaudeRefusalGuard is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClaudeRefusalGuard requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClaudeRefusalGuard: %w", err)
+	}
+	return oldValue.ClaudeRefusalGuard, nil
+}
+
+// ResetClaudeRefusalGuard resets all changes to the "claude_refusal_guard" field.
+func (m *UserMutation) ResetClaudeRefusalGuard() {
+	m.claude_refusal_guard = nil
+}
+
+// SetClaudeLockedAt sets the "claude_locked_at" field.
+func (m *UserMutation) SetClaudeLockedAt(t time.Time) {
+	m.claude_locked_at = &t
+}
+
+// ClaudeLockedAt returns the value of the "claude_locked_at" field in the mutation.
+func (m *UserMutation) ClaudeLockedAt() (r time.Time, exists bool) {
+	v := m.claude_locked_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClaudeLockedAt returns the old "claude_locked_at" field's value of the User entity.
+// If the User object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserMutation) OldClaudeLockedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClaudeLockedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClaudeLockedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClaudeLockedAt: %w", err)
+	}
+	return oldValue.ClaudeLockedAt, nil
+}
+
+// ClearClaudeLockedAt clears the value of the "claude_locked_at" field.
+func (m *UserMutation) ClearClaudeLockedAt() {
+	m.claude_locked_at = nil
+	m.clearedFields[user.FieldClaudeLockedAt] = struct{}{}
+}
+
+// ClaudeLockedAtCleared returns if the "claude_locked_at" field was cleared in this mutation.
+func (m *UserMutation) ClaudeLockedAtCleared() bool {
+	_, ok := m.clearedFields[user.FieldClaudeLockedAt]
+	return ok
+}
+
+// ResetClaudeLockedAt resets all changes to the "claude_locked_at" field.
+func (m *UserMutation) ResetClaudeLockedAt() {
+	m.claude_locked_at = nil
+	delete(m.clearedFields, user.FieldClaudeLockedAt)
+}
+
+// SetClaudeLockReason sets the "claude_lock_reason" field.
+func (m *UserMutation) SetClaudeLockReason(s string) {
+	m.claude_lock_reason = &s
+}
+
+// ClaudeLockReason returns the value of the "claude_lock_reason" field in the mutation.
+func (m *UserMutation) ClaudeLockReason() (r string, exists bool) {
+	v := m.claude_lock_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClaudeLockReason returns the old "claude_lock_reason" field's value of the User entity.
+// If the User object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserMutation) OldClaudeLockReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClaudeLockReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClaudeLockReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClaudeLockReason: %w", err)
+	}
+	return oldValue.ClaudeLockReason, nil
+}
+
+// ResetClaudeLockReason resets all changes to the "claude_lock_reason" field.
+func (m *UserMutation) ResetClaudeLockReason() {
+	m.claude_lock_reason = nil
 }
 
 // SetBalanceNotifyEnabled sets the "balance_notify_enabled" field.
@@ -52563,7 +52687,7 @@ func (m *UserMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UserMutation) Fields() []string {
-	fields := make([]string, 0, 25)
+	fields := make([]string, 0, 28)
 	if m.created_at != nil {
 		fields = append(fields, user.FieldCreatedAt)
 	}
@@ -52620,6 +52744,15 @@ func (m *UserMutation) Fields() []string {
 	}
 	if m.restrict_public_groups != nil {
 		fields = append(fields, user.FieldRestrictPublicGroups)
+	}
+	if m.claude_refusal_guard != nil {
+		fields = append(fields, user.FieldClaudeRefusalGuard)
+	}
+	if m.claude_locked_at != nil {
+		fields = append(fields, user.FieldClaudeLockedAt)
+	}
+	if m.claude_lock_reason != nil {
+		fields = append(fields, user.FieldClaudeLockReason)
 	}
 	if m.balance_notify_enabled != nil {
 		fields = append(fields, user.FieldBalanceNotifyEnabled)
@@ -52685,6 +52818,12 @@ func (m *UserMutation) Field(name string) (ent.Value, bool) {
 		return m.LastActiveAt()
 	case user.FieldRestrictPublicGroups:
 		return m.RestrictPublicGroups()
+	case user.FieldClaudeRefusalGuard:
+		return m.ClaudeRefusalGuard()
+	case user.FieldClaudeLockedAt:
+		return m.ClaudeLockedAt()
+	case user.FieldClaudeLockReason:
+		return m.ClaudeLockReason()
 	case user.FieldBalanceNotifyEnabled:
 		return m.BalanceNotifyEnabled()
 	case user.FieldBalanceNotifyThresholdType:
@@ -52744,6 +52883,12 @@ func (m *UserMutation) OldField(ctx context.Context, name string) (ent.Value, er
 		return m.OldLastActiveAt(ctx)
 	case user.FieldRestrictPublicGroups:
 		return m.OldRestrictPublicGroups(ctx)
+	case user.FieldClaudeRefusalGuard:
+		return m.OldClaudeRefusalGuard(ctx)
+	case user.FieldClaudeLockedAt:
+		return m.OldClaudeLockedAt(ctx)
+	case user.FieldClaudeLockReason:
+		return m.OldClaudeLockReason(ctx)
 	case user.FieldBalanceNotifyEnabled:
 		return m.OldBalanceNotifyEnabled(ctx)
 	case user.FieldBalanceNotifyThresholdType:
@@ -52897,6 +53042,27 @@ func (m *UserMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetRestrictPublicGroups(v)
+		return nil
+	case user.FieldClaudeRefusalGuard:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClaudeRefusalGuard(v)
+		return nil
+	case user.FieldClaudeLockedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClaudeLockedAt(v)
+		return nil
+	case user.FieldClaudeLockReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClaudeLockReason(v)
 		return nil
 	case user.FieldBalanceNotifyEnabled:
 		v, ok := value.(bool)
@@ -53060,6 +53226,9 @@ func (m *UserMutation) ClearedFields() []string {
 	if m.FieldCleared(user.FieldLastActiveAt) {
 		fields = append(fields, user.FieldLastActiveAt)
 	}
+	if m.FieldCleared(user.FieldClaudeLockedAt) {
+		fields = append(fields, user.FieldClaudeLockedAt)
+	}
 	if m.FieldCleared(user.FieldBalanceNotifyThreshold) {
 		fields = append(fields, user.FieldBalanceNotifyThreshold)
 	}
@@ -53091,6 +53260,9 @@ func (m *UserMutation) ClearField(name string) error {
 		return nil
 	case user.FieldLastActiveAt:
 		m.ClearLastActiveAt()
+		return nil
+	case user.FieldClaudeLockedAt:
+		m.ClearClaudeLockedAt()
 		return nil
 	case user.FieldBalanceNotifyThreshold:
 		m.ClearBalanceNotifyThreshold()
@@ -53159,6 +53331,15 @@ func (m *UserMutation) ResetField(name string) error {
 		return nil
 	case user.FieldRestrictPublicGroups:
 		m.ResetRestrictPublicGroups()
+		return nil
+	case user.FieldClaudeRefusalGuard:
+		m.ResetClaudeRefusalGuard()
+		return nil
+	case user.FieldClaudeLockedAt:
+		m.ResetClaudeLockedAt()
+		return nil
+	case user.FieldClaudeLockReason:
+		m.ResetClaudeLockReason()
 		return nil
 	case user.FieldBalanceNotifyEnabled:
 		m.ResetBalanceNotifyEnabled()

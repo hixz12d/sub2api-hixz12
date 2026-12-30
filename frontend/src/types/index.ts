@@ -110,6 +110,10 @@ export interface AdminUser extends User {
   // 为 true 时该用户仅可使用 allowed_groups 中列出的公开分组。
   // 管理侧权限开关，普通用户接口不返回。
   restrict_public_groups?: boolean
+  // 敏感限制：开启后触发一次上游 Claude 拒答就关闭 Claude 分组；claude_locked_at 非空表示已关闭。
+  claude_refusal_guard?: boolean
+  claude_locked_at?: string | null
+  claude_lock_reason?: string
   // 当前并发数（仅管理员列表接口返回）
   current_concurrency?: number
 }
@@ -2241,6 +2245,9 @@ export interface UpdateUserRequest {
   status?: 'active' | 'disabled'
   allowed_groups?: number[] | null
   restrict_public_groups?: boolean
+  claude_refusal_guard?: boolean
+  // true 时解开因上游拒答被关闭的 Claude 分组
+  unlock_claude?: boolean
   // 用户专属分组倍率配置 (group_id -> rate_multiplier | null)
   // null 表示删除该分组的专属倍率
   group_rates?: Record<number, number | null>

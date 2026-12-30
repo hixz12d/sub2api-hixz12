@@ -201,6 +201,10 @@ type UpdateUserInput struct {
 	AllowedGroups *[]int64 // 使用指针区分"未提供"和"设置为空数组"
 	// RestrictPublicGroups 指针区分"未提供"和"显式开关"。
 	RestrictPublicGroups *bool
+	// ClaudeRefusalGuard 开关敏感限制；关闭时一并解开已关闭的 Claude 分组。
+	ClaudeRefusalGuard *bool
+	// UnlockClaude 解开因上游拒答被关闭的 Claude 分组，不改变敏感限制开关。
+	UnlockClaude bool
 	// GroupRates 用户专属分组倍率配置
 	// map[groupID]*rate，nil 表示删除该分组的专属倍率
 	GroupRates map[int64]*float64
