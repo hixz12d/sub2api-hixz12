@@ -59,6 +59,9 @@ export default {
     typeNormal: 'Normal',
     primaryTag: 'Primary',
     lockedTag: 'Locked',
+    overShare: 'Half used, new chats paused',
+    overShareHint:
+      'This customer has used half of the weekly quota of this shared account while others are on it, so new chats here are paused. A dedicated account is assigned automatically once one is idle.',
     assign: 'Assign',
     remove: 'Remove',
     lock: 'Lock',

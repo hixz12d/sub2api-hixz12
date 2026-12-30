@@ -37,6 +37,8 @@ export interface Seat {
   position: number
   locked: boolean
   created_at: string
+  /** 在这个合用号上已用满本周份额，暂停新对话 */
+  over_share: boolean
 }
 
 export interface SeatEvent {

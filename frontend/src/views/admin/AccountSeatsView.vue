@@ -426,6 +426,14 @@
                           {{ seatAccountWarning(seat.account_id) }}
                         </span>
 
+                        <span
+                          v-if="seat.over_share"
+                          class="rounded bg-amber-100 px-1 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
+                          :title="t('accountSeats.users.overShareHint')"
+                        >
+                          {{ t('accountSeats.users.overShare') }}
+                        </span>
+
                         <Icon
                           v-if="seat.locked && currentMode === 'off'"
                           name="lock"

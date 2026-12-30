@@ -66,6 +66,9 @@ export default {
     unlockTooltip: '已锁定，点击解锁',
     removeTooltip: '从名单移除该账号',
     noSeats: '未分配账号',
+    overShare: '用满一半，停新对话',
+    overShareHint:
+      '他一个人已用掉这个合用号一周额度的一半，同号还有别人在用，所以暂停在这个号上开新对话。有空闲号时会自动给他分专用号，建议加号。',
     assignDialogTitle: '指定账号',
     assignTargetUser: '客户',
     assignAccountLabel: '选择账号',

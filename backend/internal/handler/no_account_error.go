@@ -48,6 +48,13 @@ func customizeCompositeNoAccountResponse(c *gin.Context, apiKey *service.APIKey,
 			Message: "名额已满，请联系管理员",
 		}
 	}
+	if errors.Is(selectionErr, service.ErrAccountSeatShare) {
+		return noAccountErrorClassification{
+			Status:  http.StatusBadRequest,
+			ErrType: "invalid_request_error",
+			Message: "本周用量已达上限，暂时不能开始新对话，请联系管理员",
+		}
+	}
 	if apiKey == nil || apiKey.Group == nil || apiKey.Group.Platform != service.PlatformComposite || classification.Status != http.StatusServiceUnavailable {
 		return classification
 	}

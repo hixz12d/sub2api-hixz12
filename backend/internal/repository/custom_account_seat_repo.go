@@ -143,6 +143,23 @@ func (r *accountSeatRepository) LoadSessionUsage(ctx context.Context, accountIDs
 	return out, err
 }
 
+// LoadCycleUsage 只接受 7 天周期还没重置的账号，调用方负责筛选。
+func (r *accountSeatRepository) LoadCycleUsage(ctx context.Context, accountIDs []int64) (map[int64]map[int64]float64, error) {
+	out := map[int64]map[int64]float64{}
+	err := eachSeatRow(ctx, r.db, func(rows *sql.Rows) error {
+		return scanSeatCost(rows, out)
+	}, `
+		SELECT a.id, c.user_id, c.cost FROM accounts a
+		CROSS JOIN LATERAL (
+			SELECT l.user_id, SUM(l.total_cost)::float8 AS cost FROM usage_logs l
+			WHERE l.account_id = a.id
+			  AND l.created_at >= to_timestamp((a.extra->>'passive_usage_7d_reset')::float8) - INTERVAL '7 days'
+			GROUP BY l.user_id) c
+		WHERE a.id = ANY($1)
+		  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = c.user_id AND u.role = 'admin')`, pq.Array(accountIDs))
+	return out, err
+}
+
 func scanSeatCost(rows *sql.Rows, out map[int64]map[int64]float64) error {
 	var outer, inner int64
 	var cost float64
@@ -252,6 +269,13 @@ func (r *accountSeatRepository) LoadUsage(ctx context.Context, groupID, extraUse
 		FROM account_groups ag JOIN accounts a ON a.id = ag.account_id AND a.deleted_at IS NULL
 		WHERE ag.group_id = $1`, groupID)
 	if err != nil {
+		return nil, err
+	}
+	cycling := make([]int64, 0, len(usage.Capacity))
+	for id := range usage.Capacity {
+		cycling = append(cycling, id)
+	}
+	if usage.Cycle, err = r.LoadCycleUsage(ctx, cycling); err != nil {
 		return nil, err
 	}
 	for id, ratio := range usage.Capacity {

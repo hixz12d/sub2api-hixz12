@@ -39,6 +39,8 @@ var (
 	ErrSeatInvalid      = infraerrors.BadRequest("ACCOUNT_SEAT_INVALID", "invalid account seat operation")
 	// ErrAccountSeatsFull 表示合用号都已见满人数上限，也没有空闲号，不再接新用户。
 	ErrAccountSeatsFull = errors.New("account seats are full")
+	// ErrAccountSeatShare 表示用户在合用号上用满了本周的份额，又没有别的号可用，暂时不能开新对话。
+	ErrAccountSeatShare = errors.New("account seat weekly share is used up")
 )
 
 type SeatGroup struct {
@@ -52,7 +54,8 @@ type SeatGroup struct {
 type SeatRuntime struct {
 	Seats    map[int64][]Seat         // 用户 → 名单，按先后排序
 	Accounts map[int64]*SeatAccount   // 账号 → 用量
-	Blocked  map[int64]map[int64]bool // 用户 → 超过平均份额、暂停接新对话的账号
+	Blocked  map[int64]map[int64]bool // 用户 → 5 小时用量超过平均份额、暂停接新对话的账号
+	Over     map[int64]map[int64]bool // 账号 → 用满本周份额、暂停开新对话的用户
 }
 
 type AccountSeatRepository interface {
@@ -60,6 +63,8 @@ type AccountSeatRepository interface {
 	SetMode(ctx context.Context, groupID int64, mode string) error
 	LoadState(ctx context.Context, groupID int64) (*SeatState, error)
 	LoadSessionUsage(ctx context.Context, accountIDs []int64) (map[int64]map[int64]float64, error)
+	// LoadCycleUsage 返回账号在当前 7 天周期里每个用户的用量，管理员不算。
+	LoadCycleUsage(ctx context.Context, accountIDs []int64) (map[int64]map[int64]float64, error)
 	// LoadUsage 汇总分组用户的用量；wide 为真时加上同平台其他分组里近期活跃的用户。
 	LoadUsage(ctx context.Context, groupID, extraUserID int64, wide bool) (*SeatUsage, error)
 	// Update 在分组锁内读取最新名单、执行 fn 并保存；fn 返回 false 时不保存名单。
@@ -225,15 +230,34 @@ func (s *AccountSeatService) buildRuntime(ctx context.Context, state *SeatState)
 	for _, a := range state.Accounts {
 		r.Accounts[a.ID] = a
 	}
-	users := map[int64]int{}
+	seated := map[int64]map[int64]bool{}
 	for _, seat := range state.Seats {
 		r.Seats[seat.UserID] = append(r.Seats[seat.UserID], *seat)
-		users[seat.AccountID]++
+		if seated[seat.AccountID] == nil {
+			seated[seat.AccountID] = map[int64]bool{}
+		}
+		seated[seat.AccountID][seat.UserID] = true
 	}
-	var crowded []int64
+	var crowded, halfUsed []int64
 	for _, a := range state.Accounts {
-		if a.Session >= seatFairShareSession && users[a.ID] > 1 {
+		if len(seated[a.ID]) < 2 {
+			continue
+		}
+		if a.Session >= seatFairShareSession {
 			crowded = append(crowded, a.ID)
+		}
+		if a.Role == SeatRoleShared && a.Weekly >= seatFairShareWeekly {
+			halfUsed = append(halfUsed, a.ID)
+		}
+	}
+	if len(halfUsed) > 0 {
+		cycle, err := s.repo.LoadCycleUsage(ctx, halfUsed)
+		if err != nil {
+			return nil, err
+		}
+		r.Over = map[int64]map[int64]bool{}
+		for accountID, byUser := range cycle {
+			r.Over[accountID] = overWeeklyShare(r.Accounts[accountID], seated[accountID], byUser)
 		}
 	}
 	if len(crowded) == 0 {
@@ -307,7 +331,8 @@ func (s *AccountSeatService) loadUsage(ctx context.Context, groupID, extraUserID
 	s.mu.Lock()
 	entry, ok := s.usage[groupID]
 	s.mu.Unlock()
-	if ok && !fresh && time.Since(entry.at) < seatUsageTTL && (extraUserID == 0 || entry.usage.Known[extraUserID]) {
+	// 正在发请求的用户一定是可用的；缓存里没有他（新用户，或停用后刚恢复）就重新查。
+	if ok && !fresh && time.Since(entry.at) < seatUsageTTL && (extraUserID == 0 || entry.usage.Users[extraUserID] != nil) {
 		return entry.usage, nil
 	}
 	usage, err := s.repo.LoadUsage(ctx, groupID, extraUserID, mode == SeatModePreview)
@@ -462,10 +487,15 @@ func (s *AccountSeatService) Filter(ctx context.Context, groupID *int64, account
 	userID, _ := ctx.Value(ctxkey.UserID).(int64)
 	sticky, _ := ctx.Value(seatStickyAccountKey{}).(int64)
 	out := make([]Account, 0, len(seats))
+	overShare := false
 	for i := range accounts {
 		for _, seat := range seats {
 			if seat.AccountID != accounts[i].ID {
 				continue
+			}
+			if seat.AccountID != sticky && runtime.Over[seat.AccountID][userID] {
+				overShare = true
+				break
 			}
 			if seat.AccountID != sticky && runtime.Blocked[userID][seat.AccountID] {
 				break
@@ -478,6 +508,9 @@ func (s *AccountSeatService) Filter(ctx context.Context, groupID *int64, account
 			out = append(out, account)
 			break
 		}
+	}
+	if len(out) == 0 && overShare {
+		return nil, ErrAccountSeatShare
 	}
 	return out, nil
 }
@@ -591,7 +624,9 @@ func (s *AccountSeatService) Overview(ctx context.Context, groupID int64) (*Seat
 			}
 			out.Users = append(out.Users, view)
 		}
-		out.Users[i].Seats = append(out.Users[i].Seats, *seat)
+		view := *seat
+		view.OverShare = p.overShare(seat.UserID, seat.AccountID)
+		out.Users[i].Seats = append(out.Users[i].Seats, view)
 	}
 	out.UserNames = map[int64]string{}
 	for _, e := range out.Events {

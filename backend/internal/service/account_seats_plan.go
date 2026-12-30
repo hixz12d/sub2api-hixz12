@@ -16,13 +16,15 @@ import (
 // 分配顺序：1 个合用号 → 每个大用户单独一个号 → 给新用户留出合用名额 → 按用量满足比例给大用户加号。
 // 普通用户在真正发请求时才入座。已经分好的关系只在账号失效、用户长期不用、
 // 普通用户升为大用户或有新账号时改变。
+//
+// 近 7 天用量满 seatHeavyWeeklyUSD，或在合用号上用满一半周额度的用户算大用户。
 
 const (
 	SeatRoleIdle      = ""
 	SeatRoleShared    = "shared"
 	SeatRoleDedicated = "dedicated"
 
-	seatHeavyWeeklyUSD      = 400.0
+	seatHeavyWeeklyUSD      = 200.0
 	SeatDefaultWeeklyUSD    = 250.0
 	seatUsableCapacityRatio = 0.9
 	seatMaxUsersPerShared   = 4
@@ -32,6 +34,7 @@ const (
 	seatSoftWeekly          = 0.85
 	seatSoftSession         = 0.80
 	seatFairShareSession    = 0.70
+	seatFairShareWeekly     = 0.50
 	seatSpareWeekly         = 0.10
 	seatSizeGap             = 1.5
 
@@ -68,6 +71,8 @@ type Seat struct {
 	Position  int       `json:"position"`
 	Locked    bool      `json:"locked"`
 	CreatedAt time.Time `json:"created_at"`
+	// OverShare 表示用户在这个合用号上已用满本周的份额，暂停新对话；只在管理端概览里计算。
+	OverShare bool `json:"over_share"`
 }
 
 // SeatDemand 是一个用户近期的标准价用量。
@@ -103,6 +108,7 @@ type SeatUsage struct {
 	Affinity map[int64]map[int64]float64 // 用户 → 账号 → 近 3 天用量
 	Capacity map[int64]float64           // 账号 → 实测 7 天容量
 	Met      map[int64]map[int64]bool    // 账号 → 用过它的全部用户，管理员不算
+	Cycle    map[int64]map[int64]float64 // 账号 → 用户 → 本 7 天周期用量，管理员不算
 }
 
 type seatPlanner struct {
@@ -251,6 +257,50 @@ func (p *seatPlanner) demand(userID int64) float64 {
 	return 0
 }
 
+// overWeeklyShare 返回在合用号上已用掉本周期一半额度的用户。名单上没有别人在用时不限制。
+func overWeeklyShare(a *SeatAccount, seated map[int64]bool, used map[int64]float64) map[int64]bool {
+	if a == nil || a.Role != SeatRoleShared || a.Weekly < seatFairShareWeekly {
+		return nil
+	}
+	out := map[int64]bool{}
+	for userID, cost := range used {
+		if !seated[userID] || cost < a.capacity()*seatFairShareWeekly {
+			continue
+		}
+		for other, otherCost := range used {
+			if other != userID && seated[other] && otherCost > 0 {
+				out[userID] = true
+				break
+			}
+		}
+	}
+	return out
+}
+
+func (p *seatPlanner) overShare(userID, accountID int64) bool {
+	seated := map[int64]bool{}
+	for _, s := range p.accountSeats(accountID) {
+		seated[s.UserID] = true
+	}
+	return overWeeklyShare(p.account(accountID), seated, p.usage.Cycle[accountID])[userID]
+}
+
+// heavy 表示用户该用专用号：已经有专用号、近 7 天用量大，或在合用号上用满了份额。
+func (p *seatPlanner) heavy(userID int64) bool {
+	if len(p.userSeats(userID, SeatRoleDedicated)) > 0 {
+		return true
+	}
+	if d := p.usage.Users[userID]; d == nil || d.Week >= seatHeavyWeeklyUSD {
+		return d != nil
+	}
+	for _, s := range p.userSeats(userID, SeatRoleShared) {
+		if p.overShare(userID, s.AccountID) {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *seatPlanner) add(userID, accountID int64, action string) {
 	for _, s := range p.state.Seats {
 		if s.UserID == userID && s.AccountID == accountID {
@@ -337,7 +387,7 @@ func (p *seatPlanner) splitUsers() (heavy, light []int64) {
 			return
 		}
 		seen[id] = true
-		if len(p.userSeats(id, SeatRoleDedicated)) > 0 || (p.usage.Users[id] != nil && p.usage.Users[id].Week >= seatHeavyWeeklyUSD) {
+		if p.heavy(id) {
 			heavy = append(heavy, id)
 		} else {
 			light = append(light, id)
@@ -374,11 +424,10 @@ func (p *seatPlanner) affinityTo(accountID int64, userID int64) float64 {
 	}
 	total := 0.0
 	for id, byAccount := range p.usage.Affinity {
-		d := p.usage.Users[id]
-		if d == nil {
+		if p.usage.Users[id] == nil {
 			continue
 		}
-		if d.Week >= seatHeavyWeeklyUSD || len(p.userSeats(id, SeatRoleDedicated)) > 0 {
+		if p.heavy(id) {
 			total -= byAccount[accountID]
 		} else {
 			total += byAccount[accountID]
