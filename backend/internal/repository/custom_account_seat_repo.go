@@ -136,9 +136,10 @@ func (r *accountSeatRepository) LoadSessionUsage(ctx context.Context, accountIDs
 	}, `
 		SELECT a.id, u.user_id, u.cost FROM accounts a
 		CROSS JOIN LATERAL (
-			SELECT l.user_id, SUM(l.total_cost)::float8 AS cost FROM usage_logs l
+			SELECT CASE WHEN us.role = 'admin' THEN 0 ELSE l.user_id END AS user_id, SUM(l.total_cost)::float8 AS cost
+			FROM usage_logs l LEFT JOIN users us ON us.id = l.user_id
 			WHERE l.account_id = a.id AND l.created_at >= a.session_window_end - INTERVAL '5 hours'
-			GROUP BY l.user_id) u
+			GROUP BY 1) u
 		WHERE a.id = ANY($1)`, pq.Array(accountIDs))
 	return out, err
 }

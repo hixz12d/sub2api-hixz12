@@ -62,6 +62,7 @@ type AccountSeatRepository interface {
 	ListGroups(ctx context.Context) ([]SeatGroup, error)
 	SetMode(ctx context.Context, groupID int64, mode string) error
 	LoadState(ctx context.Context, groupID int64) (*SeatState, error)
+	// LoadSessionUsage 返回账号在当前 5 小时窗口里每个用户的用量，管理员的合在用户 0 名下。
 	LoadSessionUsage(ctx context.Context, accountIDs []int64) (map[int64]map[int64]float64, error)
 	// LoadCycleUsage 返回账号在当前 7 天周期里每个用户的用量，管理员不算。
 	LoadCycleUsage(ctx context.Context, accountIDs []int64) (map[int64]map[int64]float64, error)
@@ -270,7 +271,11 @@ func (s *AccountSeatService) buildRuntime(ctx context.Context, state *SeatState)
 	for accountID, byUser := range used {
 		total, active := 0.0, 0
 		for _, cost := range byUser {
-			if total += cost; cost > 0 {
+			total += cost
+		}
+		// 管理员和只零星用过一点的用户不算在用，否则独自在用的人也会被限到平均份额。
+		for userID, cost := range byUser {
+			if userID > 0 && cost >= total*seatActiveShare {
 				active++
 			}
 		}
@@ -279,7 +284,7 @@ func (s *AccountSeatService) buildRuntime(ctx context.Context, state *SeatState)
 		}
 		share := total / r.Accounts[accountID].Session / float64(active)
 		for userID, cost := range byUser {
-			if cost > share {
+			if userID > 0 && cost > share {
 				if r.Blocked[userID] == nil {
 					r.Blocked[userID] = map[int64]bool{}
 				}
@@ -394,11 +399,11 @@ func seatUserKey(groupID, userID int64) string {
 	return strconv.FormatInt(groupID, 10) + ":" + strconv.FormatInt(userID, 10)
 }
 
-// seatNewUser 为没有号、或名单里的号都长期限额的用户安排名单。
-func (s *AccountSeatService) seatNewUser(ctx context.Context, groupID, userID int64) error {
+// seatNewUser 为没有号、名单里的号都长期限额或快用满的用户安排名单；距上次安排不到 wait 时跳过。
+func (s *AccountSeatService) seatNewUser(ctx context.Context, groupID, userID int64, wait time.Duration) error {
 	key := seatUserKey(groupID, userID)
 	s.mu.Lock()
-	waiting := time.Since(s.noSeat[key]) < seatRuntimeInterval
+	waiting := time.Since(s.noSeat[key]) < wait
 	s.mu.Unlock()
 	if waiting {
 		return nil
@@ -447,9 +452,18 @@ func (s *AccountSeatService) seatsFor(ctx context.Context, groupID int64) (seats
 		return nil, nil, true, fmt.Errorf("%w: account seats require a user", ErrNoAvailableAccounts)
 	}
 	runtime = snap.groups[groupID]
-	if !runtime.usableFor(userID, time.Now()) {
-		if err := s.seatNewUser(ctx, groupID, userID); err != nil {
-			return nil, nil, true, fmt.Errorf("assign account seats: %w", err)
+	now := time.Now()
+	usable := runtime.usableFor(userID, now)
+	if !usable || runtime.needsBackup(userID, now) {
+		wait := seatRuntimeInterval
+		if usable {
+			wait = seatPlanInterval // 只是补备用号，没有合适的号时不必每 10 秒重算
+		}
+		if err := s.seatNewUser(ctx, groupID, userID, wait); err != nil {
+			if !usable {
+				return nil, nil, true, fmt.Errorf("assign account seats: %w", err)
+			}
+			slog.Warn("account_seats_backup_failed", "group_id", groupID, "user_id", userID, "error", err)
 		}
 		if latest := s.snapshot.Load().groups[groupID]; latest != nil {
 			runtime = latest
@@ -469,6 +483,20 @@ func (r *SeatRuntime) usableFor(userID int64, now time.Time) bool {
 		}
 	}
 	return false
+}
+
+// needsBackup 表示用户只有合用号，而且都快用满了，该补一个备用号。
+func (r *SeatRuntime) needsBackup(userID int64, now time.Time) bool {
+	seats := r.Seats[userID]
+	if len(seats) == 0 || len(seats) > seatSharedPerUser {
+		return false
+	}
+	for _, seat := range seats {
+		if a := r.Accounts[seat.AccountID]; a != nil && (a.Role != SeatRoleShared || a.open(now)) {
+			return false
+		}
+	}
+	return true
 }
 
 // Filter 只保留用户名单内的账号，并按名单先后改写优先级。
