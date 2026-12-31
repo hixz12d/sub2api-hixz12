@@ -33,9 +33,9 @@ const (
 	seatMinFreeSlots        = 2
 	seatSoftWeekly          = 0.85
 	seatSoftSession         = 0.80
-	seatFairShareSession    = 0.70
+	seatBackupSession       = 0.70
+	seatRefuseUsage         = 0.90 // CRelay 默认从这里起拒绝新对话
 	seatFairShareWeekly     = 0.50
-	seatActiveShare         = 0.05
 	seatSpareWeekly         = 0.10
 	seatSizeGap             = 1.5
 
@@ -167,7 +167,27 @@ func (a *SeatAccount) ready(now time.Time) bool {
 
 // open 表示账号现在能接新对话，而且离限额还有余量。
 func (a *SeatAccount) open(now time.Time) bool {
-	return a.ready(now) && a.Session < seatFairShareSession && a.Weekly < seatSoftWeekly
+	return a.ready(now) && a.Session < seatBackupSession && a.Weekly < seatSoftWeekly
+}
+
+// quotaReset 返回额度用完的账号什么时候恢复；没用完或恢复时间未知时返回零值。
+// refused 为真时，用到 seatRefuseUsage 但还没标限额的号也算用完。
+func (a *SeatAccount) quotaReset(now time.Time, refused bool) time.Time {
+	var reset time.Time
+	if a.LimitedTill != nil && a.LimitedTill.After(now) {
+		// 用量不高却停用的，是上游过载之类的短暂故障，不算额度用完。
+		if a.Session >= seatRefuseUsage || a.Weekly >= seatRefuseUsage {
+			reset = *a.LimitedTill
+		}
+		return reset
+	}
+	if refused && a.Session >= seatRefuseUsage && a.SessionEnd != nil {
+		reset = *a.SessionEnd
+	}
+	if refused && a.Weekly >= seatRefuseUsage && a.WeeklyReset != nil && a.WeeklyReset.After(reset) {
+		reset = *a.WeeklyReset
+	}
+	return reset
 }
 
 // readiness 用于挑号排序：现在能用 > 几小时内恢复 > 长期限额或停用。
@@ -767,7 +787,12 @@ func (p *seatPlanner) splitCoTenants() {
 
 // reserveSlots 给新用户留出合用名额，不够时把空闲号设为合用号。
 func (p *seatPlanner) reserveSlots() {
-	free := p.freeSlots(SeatRoleShared)
+	free := 0
+	for _, a := range p.byRole(SeatRoleShared) {
+		if !a.Locked && a.usable(p.now) {
+			free += p.slots(a)
+		}
+	}
 	for free < seatMinFreeSlots {
 		a := p.takeIdle(0, false)
 		if a == nil || p.slots(a) == 0 {
@@ -776,19 +801,6 @@ func (p *seatPlanner) reserveSlots() {
 		p.toShared(a)
 		free += p.slots(a)
 	}
-}
-
-// freeSlots 是这些类型的账号一共还能接待的新用户数。
-func (p *seatPlanner) freeSlots(roles ...string) int {
-	free := 0
-	for _, role := range roles {
-		for _, a := range p.byRole(role) {
-			if !a.Locked && a.usable(p.now) {
-				free += p.slots(a)
-			}
-		}
-	}
-	return free
 }
 
 // boostHeavy 把剩下的空闲号给号都快用满的大用户：先给只有一个号的，再给满足比例最低的。
@@ -944,7 +956,7 @@ func (p *seatPlanner) pickShared(userID int64, onlyMet bool) *SeatAccount {
 }
 
 // pickBackup 给号都快用满的普通用户挑一个还有余量的号，空闲号也算：先挑他用过的，再挑负担最轻的。
-// 没用过的号要占一个新名额，占完后仍要给新用户留够 seatMinFreeSlots 个。
+// 没用过的号要占一个新名额；老用户能接着用优先于给新用户留名额。
 func (p *seatPlanner) pickBackup(userID int64) *SeatAccount {
 	if d := p.usage.Users[userID]; d == nil || d.Admin {
 		return nil
@@ -953,11 +965,10 @@ func (p *seatPlanner) pickBackup(userID int64) *SeatAccount {
 	for _, s := range p.userSeats(userID, SeatRoleShared) {
 		used[s.AccountID] = true
 	}
-	spare := p.freeSlots(SeatRoleShared, SeatRoleIdle) > seatMinFreeSlots
 	var best *SeatAccount
 	for _, a := range append(p.byRole(SeatRoleShared), p.byRole(SeatRoleIdle)...) {
 		met := p.usage.Met[a.ID][userID]
-		if used[a.ID] || a.Locked || !a.open(p.now) || !p.fits(a, userID, seatMaxUsersPerShared) || (!met && !spare) {
+		if used[a.ID] || a.Locked || !a.open(p.now) || !p.fits(a, userID, seatMaxUsersPerShared) {
 			continue
 		}
 		if best == nil || (met && !p.usage.Met[best.ID][userID]) ||

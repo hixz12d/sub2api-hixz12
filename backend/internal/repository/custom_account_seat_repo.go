@@ -129,21 +129,6 @@ func (r *accountSeatRepository) LoadState(ctx context.Context, groupID int64) (*
 	return loadSeatState(ctx, r.db, groupID)
 }
 
-func (r *accountSeatRepository) LoadSessionUsage(ctx context.Context, accountIDs []int64) (map[int64]map[int64]float64, error) {
-	out := map[int64]map[int64]float64{}
-	err := eachSeatRow(ctx, r.db, func(rows *sql.Rows) error {
-		return scanSeatCost(rows, out)
-	}, `
-		SELECT a.id, u.user_id, u.cost FROM accounts a
-		CROSS JOIN LATERAL (
-			SELECT CASE WHEN us.role = 'admin' THEN 0 ELSE l.user_id END AS user_id, SUM(l.total_cost)::float8 AS cost
-			FROM usage_logs l LEFT JOIN users us ON us.id = l.user_id
-			WHERE l.account_id = a.id AND l.created_at >= a.session_window_end - INTERVAL '5 hours'
-			GROUP BY 1) u
-		WHERE a.id = ANY($1)`, pq.Array(accountIDs))
-	return out, err
-}
-
 // LoadCycleUsage 只接受 7 天周期还没重置的账号，调用方负责筛选。
 func (r *accountSeatRepository) LoadCycleUsage(ctx context.Context, accountIDs []int64) (map[int64]map[int64]float64, error) {
 	out := map[int64]map[int64]float64{}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
@@ -53,6 +54,14 @@ func customizeCompositeNoAccountResponse(c *gin.Context, apiKey *service.APIKey,
 			Status:  http.StatusBadRequest,
 			ErrType: "invalid_request_error",
 			Message: "本周用量已达上限，暂时不能开始新对话，请联系管理员",
+		}
+	}
+	var limited *service.SeatsLimitedError
+	if errors.As(selectionErr, &limited) {
+		return noAccountErrorClassification{
+			Status:  http.StatusBadRequest,
+			ErrType: "invalid_request_error",
+			Message: "你的 Claude 额度暂时用完了，" + limited.Until.In(timezone.Location()).Format("1月2日 15:04") + " 自动恢复。急用请联系管理员",
 		}
 	}
 	if apiKey == nil || apiKey.Group == nil || apiKey.Group.Platform != service.PlatformComposite || classification.Status != http.StatusServiceUnavailable {

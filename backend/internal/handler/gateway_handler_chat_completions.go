@@ -268,7 +268,10 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				failoverClientGone(c)
 				return
 			default:
-				if fs.LastFailoverErr != nil {
+				if limited := h.gatewayService.SeatsLimitedError(c.Request.Context(), schedAPIKey.GroupID, fs.LastFailoverErr); limited != nil {
+					cls := customizeCompositeNoAccountResponse(c, schedAPIKey, limited, noAccountErrorClassification{})
+					h.chatCompletionsStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
+				} else if fs.LastFailoverErr != nil {
 					h.handleCCFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
 				} else if lastPolicyFailure.denied() {
 					streamAwareWrite := func(cc *gin.Context, status int, code, message string) {

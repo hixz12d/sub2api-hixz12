@@ -299,7 +299,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				failoverClientGone(c)
 				return
 			default:
-				if fs.LastFailoverErr != nil {
+				if limited := h.gatewayService.SeatsLimitedError(requestCtx, schedAPIKey.GroupID, fs.LastFailoverErr); limited != nil {
+					cls := customizeCompositeNoAccountResponse(c, schedAPIKey, limited, noAccountErrorClassification{})
+					h.responsesStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
+				} else if fs.LastFailoverErr != nil {
 					h.handleResponsesFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
 				} else if lastPolicyFailure.denied() {
 					streamAwareWrite := func(cc *gin.Context, status int, code, message string) {

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,6 +33,7 @@ const (
 	seatOpTimeout       = 20 * time.Second
 	seatHealthInterval  = 5 * time.Minute
 	seatFullLogInterval = 6 * time.Hour
+	seatLimitNotice     = 2 * time.Minute // 比这更快恢复的限额让客户端自己重试
 )
 
 var (
@@ -42,6 +44,13 @@ var (
 	// ErrAccountSeatShare 表示用户在合用号上用满了本周的份额，又没有别的号可用，暂时不能开新对话。
 	ErrAccountSeatShare = errors.New("account seat weekly share is used up")
 )
+
+// SeatsLimitedError 表示用户名单里的号额度都用完了，Until 是最早恢复的时间。
+type SeatsLimitedError struct{ Until time.Time }
+
+func (e *SeatsLimitedError) Error() string {
+	return "account seats are out of quota until " + e.Until.Format(time.RFC3339)
+}
 
 type SeatGroup struct {
 	ID       int64  `json:"id"`
@@ -54,7 +63,6 @@ type SeatGroup struct {
 type SeatRuntime struct {
 	Seats    map[int64][]Seat         // 用户 → 名单，按先后排序
 	Accounts map[int64]*SeatAccount   // 账号 → 用量
-	Blocked  map[int64]map[int64]bool // 用户 → 5 小时用量超过平均份额、暂停接新对话的账号
 	Over     map[int64]map[int64]bool // 账号 → 用满本周份额、暂停开新对话的用户
 }
 
@@ -62,8 +70,6 @@ type AccountSeatRepository interface {
 	ListGroups(ctx context.Context) ([]SeatGroup, error)
 	SetMode(ctx context.Context, groupID int64, mode string) error
 	LoadState(ctx context.Context, groupID int64) (*SeatState, error)
-	// LoadSessionUsage 返回账号在当前 5 小时窗口里每个用户的用量，管理员的合在用户 0 名下。
-	LoadSessionUsage(ctx context.Context, accountIDs []int64) (map[int64]map[int64]float64, error)
 	// LoadCycleUsage 返回账号在当前 7 天周期里每个用户的用量，管理员不算。
 	LoadCycleUsage(ctx context.Context, accountIDs []int64) (map[int64]map[int64]float64, error)
 	// LoadUsage 汇总分组用户的用量；wide 为真时加上同平台其他分组里近期活跃的用户。
@@ -227,7 +233,7 @@ func (s *AccountSeatService) refresh(ctx context.Context) error {
 }
 
 func (s *AccountSeatService) buildRuntime(ctx context.Context, state *SeatState) (*SeatRuntime, error) {
-	r := &SeatRuntime{Seats: map[int64][]Seat{}, Accounts: map[int64]*SeatAccount{}, Blocked: map[int64]map[int64]bool{}}
+	r := &SeatRuntime{Seats: map[int64][]Seat{}, Accounts: map[int64]*SeatAccount{}}
 	for _, a := range state.Accounts {
 		r.Accounts[a.ID] = a
 	}
@@ -239,15 +245,9 @@ func (s *AccountSeatService) buildRuntime(ctx context.Context, state *SeatState)
 		}
 		seated[seat.AccountID][seat.UserID] = true
 	}
-	var crowded, halfUsed []int64
+	var halfUsed []int64
 	for _, a := range state.Accounts {
-		if len(seated[a.ID]) < 2 {
-			continue
-		}
-		if a.Session >= seatFairShareSession {
-			crowded = append(crowded, a.ID)
-		}
-		if a.Role == SeatRoleShared && a.Weekly >= seatFairShareWeekly {
+		if len(seated[a.ID]) >= 2 && a.Role == SeatRoleShared && a.Weekly >= seatFairShareWeekly {
 			halfUsed = append(halfUsed, a.ID)
 		}
 	}
@@ -259,37 +259,6 @@ func (s *AccountSeatService) buildRuntime(ctx context.Context, state *SeatState)
 		r.Over = map[int64]map[int64]bool{}
 		for accountID, byUser := range cycle {
 			r.Over[accountID] = overWeeklyShare(r.Accounts[accountID], seated[accountID], byUser)
-		}
-	}
-	if len(crowded) == 0 {
-		return r, nil
-	}
-	used, err := s.repo.LoadSessionUsage(ctx, crowded)
-	if err != nil {
-		return nil, err
-	}
-	for accountID, byUser := range used {
-		total, active := 0.0, 0
-		for _, cost := range byUser {
-			total += cost
-		}
-		// 管理员和只零星用过一点的用户不算在用，否则独自在用的人也会被限到平均份额。
-		for userID, cost := range byUser {
-			if userID > 0 && cost >= total*seatActiveShare {
-				active++
-			}
-		}
-		if active < 2 {
-			continue
-		}
-		share := total / r.Accounts[accountID].Session / float64(active)
-		for userID, cost := range byUser {
-			if userID > 0 && cost > share {
-				if r.Blocked[userID] == nil {
-					r.Blocked[userID] = map[int64]bool{}
-				}
-				r.Blocked[userID][accountID] = true
-			}
 		}
 	}
 	return r, nil
@@ -499,6 +468,48 @@ func (r *SeatRuntime) needsBackup(userID int64, now time.Time) bool {
 	return true
 }
 
+// limitedError 在用户名单里的号额度都用完、而且都要等几分钟以上才恢复时，返回带恢复时间的错误。
+// refused 表示上游刚以额度为由拒绝过，这时快到上限但还没标限额的号也算用完。
+func (r *SeatRuntime) limitedError(userID int64, now time.Time, refused bool) *SeatsLimitedError {
+	var until time.Time
+	for _, seat := range r.Seats[userID] {
+		a := r.Accounts[seat.AccountID]
+		if a == nil || !a.Active || !a.Schedulable {
+			continue
+		}
+		reset := a.quotaReset(now, refused)
+		if reset.IsZero() {
+			return nil
+		}
+		if until.IsZero() || reset.Before(until) {
+			until = reset
+		}
+	}
+	if until.Sub(now) < seatLimitNotice {
+		return nil
+	}
+	return &SeatsLimitedError{Until: until}
+}
+
+// SeatsLimitedError 判断上游的拒绝是不是因为用户名单里的号额度都用完了；不是时返回 nil，照常让客户端重试。
+func (s *GatewayService) SeatsLimitedError(ctx context.Context, groupID *int64, failure *UpstreamFailoverError) error {
+	if s == nil || s.accountSeats == nil || failure == nil {
+		return nil
+	}
+	if failure.StatusCode != http.StatusTooManyRequests && !strings.Contains(ExtractUpstreamErrorMessage(failure.ResponseBody), "额度上限") {
+		return nil
+	}
+	snap := s.accountSeats.snapshot.Load()
+	if snap == nil || snap.groups[derefGroupID(groupID)] == nil {
+		return nil
+	}
+	userID, _ := ctx.Value(ctxkey.UserID).(int64)
+	if err := snap.groups[derefGroupID(groupID)].limitedError(userID, time.Now(), true); err != nil {
+		return err
+	}
+	return nil
+}
+
 // Filter 只保留用户名单内的账号，并按名单先后改写优先级。
 func (s *AccountSeatService) Filter(ctx context.Context, groupID *int64, accounts []Account) ([]Account, error) {
 	seats, runtime, enforced, err := s.seatsFor(ctx, derefGroupID(groupID))
@@ -525,9 +536,6 @@ func (s *AccountSeatService) Filter(ctx context.Context, groupID *int64, account
 				overShare = true
 				break
 			}
-			if seat.AccountID != sticky && runtime.Blocked[userID][seat.AccountID] {
-				break
-			}
 			account := accounts[i]
 			account.Priority = seat.Position
 			if a := runtime.Accounts[account.ID]; a != nil && (a.Session >= seatSoftSession || a.Weekly >= seatSoftWeekly) {
@@ -539,6 +547,9 @@ func (s *AccountSeatService) Filter(ctx context.Context, groupID *int64, account
 	}
 	if len(out) == 0 && overShare {
 		return nil, ErrAccountSeatShare
+	}
+	if err := runtime.limitedError(userID, time.Now(), false); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
